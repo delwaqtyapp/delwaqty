@@ -25,7 +25,7 @@ else from the probe list counts.
 
 - de: Name, Shop, Status, Menu, Coupon, Chat, Team, Bonus, App, Live, Premium, Online,
   Offline, Filter, Partner, Service, Design, System, Version, Test, Code, Link,
-  Tracking, Card, Start, Job
+  Tracking, Card, Start, Job, Wallet (fixed by docs/l10n/GLOSSARY.md, not a loanword call)
 - it: Email, Password, Account, Menu, Coupon, Chat, Team, Bonus, App, Live, Premium,
   Online, Offline, Filter, Partner, Service, Design, System, Version, Test, Code, Link,
   Shopping, Delivery, Home, Store

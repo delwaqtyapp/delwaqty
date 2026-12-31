@@ -40,6 +40,34 @@ Rules that follow from the table:
   A bundle (ربطة) is a bunch: ru/uk пучок, de Bündel, it fascio,
   pl pęczek.
 
+## Register
+
+The app addresses the customer in the formal voice. This is a property of
+the locale, not a choice each translator makes. Every count below was taken
+over that locale's whole ARB file, `lib/l10n/app_<locale>.arb`, which holds
+all 4413 keys for the language - there is one file per locale and no
+Ukrainian strings anywhere else in the tree.
+
+- ru, uk: the formal plural, in `app_ru.arb` and `app_uk.arb`. `ты` and
+  `ти` appear zero times, against 67 `вы` and 74 `ви`.
+- de: `Sie`, in `app_de.arb`. 937 occurrences, against 11 of `du`.
+- pl: the formal register `app_pl.arb` already uses - `Twój` 40 times,
+  `ty` once. Treat that one `ty` as a defect to fix, not a precedent.
+- it: mixed, and split by context rather than by a rule. Dialog and action
+  buttons are the imperative singular - `Conferma`, `Annulla`, `Salva`,
+  `Elimina`, `Rifiuta`, `Chiudi`, `Modifica`, `Invia`, `Riprova`,
+  `Condividi`, `Verifica`, `Accetta` - while screen and settings actions
+  are often the infinitive (`Attivare`, `Sospendere`, `Creare`,
+  `Sostituire`, `Uscire`, `Aprire`, about two dozen keys). A new Italian
+  button follows the class it sits in. The address is separately open:
+  the file has one `Lei` and one `tu`, too little to call.
+- A button label takes the infinitive or the formal imperative, whichever
+  the locale already uses for that verb: `Повторити`, `Ablehnen`.
+- An error sentence addresses the user in the formal plural:
+  `Щось пішло не так. Спробуйте ще раз.`
+- A rewrite that changes vocabulary must not move the register. If a
+  string can only be correct by changing voice, say so in the PR body.
+
 ## Plural paradigms (CLDR)
 
 The eight ICU plural messages carry these categories:

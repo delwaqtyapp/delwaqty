@@ -45,11 +45,14 @@ Rules that follow from the table:
 The app addresses the customer in the formal voice. This is a property of
 the locale, not a choice each translator makes. Every count below was taken
 over that locale's whole ARB file, `lib/l10n/app_<locale>.arb`, which holds
-all 4413 keys for the language - there is one file per locale and no
-Ukrainian strings anywhere else in the tree.
+all 4413 keys for the language. The ARB is the only source: the generated
+`lib/l10n/app_localizations_<locale>.dart` beside it is derived from it, so a
+count taken over the ARB is a count over the language.
 
 - ru, uk: the formal plural, in `app_ru.arb` and `app_uk.arb`. `ты` and
-  `ти` appear zero times, against 67 `вы` and 74 `ви`.
+  `ти` appear zero times as whole words, against 67 `вы` and 74 `ви`. Whole
+  words is the claim that holds: as substrings they return 188 and 1500,
+  because Ukrainian infinitives end in -ти.
 - de: `Sie`, in `app_de.arb`. 937 occurrences, against 11 of `du`.
 - pl: the formal register `app_pl.arb` already uses - `Twój` 40 times,
   `ty` once. Treat that one `ty` as a defect to fix, not a precedent.

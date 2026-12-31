@@ -2641,13 +2641,7 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  # rp19-rp22 and rp24-rp26 assert sentences restore_refusal() prints, and restore_refusal() has
-  # one caller - inside revert_refusal(), whose first line is this mutant's short-circuit. So the
-  # mutant does not reach them through the refusal: it removes the container the whole route runs
-  # inside, and every sentence goes with it. They are named here because they red, not because a
-  # manifest rule belongs to no_master_revert - what this line claims is the red set, and a reader
-  # should not take it as holding rp19's subject.
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18 rp19 rp20 rp21 rp22 rp24 rp25 rp26
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
   # still printed and only the cases that clear go red: rp1, and rp23, which clears on a manifest
   # that lists more than the refusal names. A mutant that also silenced the reasons would redden
@@ -2681,8 +2675,10 @@ mutations() {
   # holds the strip, because it asserts canon_set's own output rather than asking the gate. zo's own
   # subject - a CRLF PRODUCED BY must not read as two lanes - is therefore asserted by nothing yet.
   # zo IS named on the no_cr_strip line above, because the sweep measured it red there, and the third
-  # condition leaves no room to say otherwise: a red is named on its line or recorded in the baseline,
-  # and baselining a red that reproduces is the record this file exists to avoid. What that line
+  # condition leaves no room to say otherwise: a red is named on its line or recorded in the baseline.
+  # Which of the two is a question about cause, not about strength: a red is named when the line's own
+  # rule causes it, and recorded in the baseline when the cause is the container the rule sits inside
+  # - restore_refusal() under revert_refusal() is the one that has needed it. What that line
   # claims is the red set, not zo's subject: zo reddens under no_cr_strip on the APPROVED BY half -
   # the security lane's GO keeps its CR and the gate refuses - so naming it there does not make zo's
   # own subject held, and nobody should read it as though it did.

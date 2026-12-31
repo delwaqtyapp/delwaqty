@@ -16,7 +16,6 @@ import 'package:delwaqty/features/_shared/roles/my_roles.dart';
 import 'package:delwaqty/domain/usecases/profile/profile_usecases.dart';
 import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
 import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
-import 'package:delwaqty/features/customer/id_verification/presentation/id_verification_sheet.dart';
 import 'package:delwaqty/features/customer/profile/presentation/pages/edit_profile_page.dart';
 import 'package:delwaqty/features/customer/profile/presentation/widgets/avatar_picker.dart';
 import 'package:delwaqty/shared/widgets/cairo_hero.dart';
@@ -60,6 +59,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? ref.watch(watchProfileUseCaseProvider(authUser.id))
         : null;
     final user = profileAsync?.value ?? authUser;
+    final heroOverlap = MediaQuery.sizeOf(context).width < 360
+        ? 0.0
+        : _heroOverlap;
 
     final page = Scaffold(
       body: ColoredBox(
@@ -90,7 +92,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   // content paints over the faded lower edge of the hero.
                   if (user != null) _buildHeader(context, user, l10n),
                   Transform.translate(
-                    offset: const Offset(0, -_heroOverlap),
+                    offset: Offset(0, -heroOverlap),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
@@ -289,8 +291,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       Flexible(
                         child: Text(
                           user.fullName ?? user.username ?? l10n.user,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          softWrap: true,
                           style: context.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                             color: ink,
@@ -457,10 +458,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final primary = context.colorScheme.primary;
     return ProfileSectionCard(
       children: [
-        // 578 client half: optional account verification by national ID
-        // photo. Customers only; providers and drivers verify through the
-        // work-with-us applications instead.
-        if (!isProvider && !isDriver) const IdVerificationStatusTile(),
+        // Owner decision 2026-12-26: a plain customer is not asked to
+        // confirm the account with a national ID, and the founder account
+        // must never see the prompt. Platform workers (captain, merchant,
+        // provider, area admin) verify through their own operating review
+        // (873), so no profile entry point is needed here.
         ProfileSectionTile(
           icon: Icons.lock_outline_rounded,
           color: primary,
@@ -820,13 +822,6 @@ class _AvatarRing extends StatelessWidget {
           color: context.colorScheme.primary.withValues(alpha: 0.55),
           width: 3,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: context.colorScheme.primary.withValues(alpha: 0.22),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: child,
     );
@@ -934,13 +929,6 @@ class _GuestAvatar extends StatelessWidget {
           color: AppColors.brandPurple.withValues(alpha: 0.35),
           width: 2,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.brandPurple.withValues(alpha: 0.2),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
       ),
       // Guest mode is the empty / signed-out state of this page, so it
       // shows the real login-required genie instead of a generic icon.

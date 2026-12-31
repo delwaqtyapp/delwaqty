@@ -2172,6 +2172,12 @@ abstract class AppLocalizations {
   /// **'No merchants found nearby. Try expanding your search.'**
   String get nearbyEmptyHint;
 
+  /// No description provided for @nearbyServiceEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'No service providers nearby. Try expanding your search.'**
+  String get nearbyServiceEmptyHint;
+
   /// No description provided for @homeDistanceKm.
   ///
   /// In en, this message translates to:
@@ -2975,6 +2981,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Rating Breakdown'**
   String get ratingBreakdown;
+
+  /// No description provided for @ratingBreakdownIncludesProducts.
+  ///
+  /// In en, this message translates to:
+  /// **'Includes restaurant and product reviews ({count})'**
+  String ratingBreakdownIncludesProducts(Object count);
 
   /// No description provided for @basedOnReviews.
   ///
@@ -3977,6 +3989,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Please log in to view your wallet'**
   String get loginToViewWallet;
+
+  /// Shown when a signed-out customer opens Favorites.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your favorites'**
+  String get loginToViewFavorites;
+
+  /// Shown when a signed-out customer opens My Reservations.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your reservations'**
+  String get loginToViewReservations;
+
+  /// Shown when a signed-out customer opens service bookings.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your service bookings'**
+  String get loginToViewServiceBookings;
+
+  /// Shown when a signed-out customer opens My Orders.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your orders'**
+  String get loginToViewOrders;
+
+  /// Shown when a signed-out customer opens saved addresses.
+  ///
+  /// In en, this message translates to:
+  /// **'Please log in to view your saved addresses'**
+  String get loginToViewAddresses;
 
   /// No description provided for @driverDashboard.
   ///
@@ -8280,6 +8322,12 @@ abstract class AppLocalizations {
   /// **'Delete Chat'**
   String get deleteChat;
 
+  /// No description provided for @deleteChatRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.'**
+  String get deleteChatRefused;
+
   /// No description provided for @deleteChatConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -11715,13 +11763,13 @@ abstract class AppLocalizations {
   /// No description provided for @failedToLoadProviders.
   ///
   /// In en, this message translates to:
-  /// **'Failed to load merchants'**
+  /// **'Failed to load service providers.'**
   String get failedToLoadProviders;
 
   /// No description provided for @noProvidersAvailable.
   ///
   /// In en, this message translates to:
-  /// **'No merchants available'**
+  /// **'No service providers available'**
   String get noProvidersAvailable;
 
   /// No description provided for @noAvailableProviders.
@@ -13419,13 +13467,13 @@ abstract class AppLocalizations {
   /// No description provided for @noProvidersFound.
   ///
   /// In en, this message translates to:
-  /// **'No merchants found'**
+  /// **'No service providers found'**
   String get noProvidersFound;
 
   /// No description provided for @noProvidersNearby.
   ///
   /// In en, this message translates to:
-  /// **'No merchants near you. Try a larger radius or check back later'**
+  /// **'No service providers near you. Try a larger radius or check back later'**
   String get noProvidersNearby;
 
   /// No description provided for @searchRadius.
@@ -14037,13 +14085,13 @@ abstract class AppLocalizations {
   /// No description provided for @selectServiceProvider.
   ///
   /// In en, this message translates to:
-  /// **'Choose a merchant'**
+  /// **'Choose a service provider'**
   String get selectServiceProvider;
 
   /// No description provided for @noProvidersDescription.
   ///
   /// In en, this message translates to:
-  /// **'No merchants were found for this category.'**
+  /// **'Try changing the date or time.'**
   String get noProvidersDescription;
 
   /// No description provided for @bookingDateTime.
@@ -14754,6 +14802,12 @@ abstract class AppLocalizations {
   /// **'Pick Exact Location on Map'**
   String get pickLocationOnMap;
 
+  /// No description provided for @pickLocationOnMapCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick location'**
+  String get pickLocationOnMapCompact;
+
   /// No description provided for @exactLocationRequired.
   ///
   /// In en, this message translates to:
@@ -14778,17 +14832,35 @@ abstract class AppLocalizations {
   /// **'Locking onto high-precision satellite signal…'**
   String get acquiringHighAccuracyGps;
 
+  /// No description provided for @acquiringLocationCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding location'**
+  String get acquiringLocationCompact;
+
   /// No description provided for @gpsLockedWithinMeters.
   ///
   /// In en, this message translates to:
   /// **'High-accuracy GPS locked (±{meters}m)'**
   String gpsLockedWithinMeters(String meters);
 
+  /// No description provided for @gpsAccuracyCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'±{meters}m accuracy'**
+  String gpsAccuracyCompact(String meters);
+
   /// No description provided for @dragMapToRefineLocation.
   ///
   /// In en, this message translates to:
   /// **'Move the map to place the pin at your exact doorstep'**
   String get dragMapToRefineLocation;
+
+  /// No description provided for @dragMapToRefineLocationCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the map to choose the location'**
+  String get dragMapToRefineLocationCompact;
 
   /// No description provided for @confirmSelectedLocation.
   ///
@@ -18726,6 +18798,12 @@ abstract class AppLocalizations {
   /// **'Service'**
   String get workRequestFieldService;
 
+  /// No description provided for @workRequestFieldWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why they want to work with us'**
+  String get workRequestFieldWhy;
+
   /// No description provided for @workRequestDocuments.
   ///
   /// In en, this message translates to:
@@ -19301,6 +19379,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Only active customer accounts can send this request.'**
   String get workWithUsErrNotEligible;
+
+  /// No description provided for @workWithUsAreaAdminRole.
+  ///
+  /// In en, this message translates to:
+  /// **'Area admin: you look after a whole area - visit shops, sign them up, show them how to use the app, and raise any problem in your area. The request goes to the office, and they contact you directly.'**
+  String get workWithUsAreaAdminRole;
+
+  /// No description provided for @workWithUsAreaAdminRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'The area you will look after'**
+  String get workWithUsAreaAdminRegion;
+
+  /// No description provided for @workWithUsAreaAdminWhy.
+  ///
+  /// In en, this message translates to:
+  /// **'Why do you want to work with us?'**
+  String get workWithUsAreaAdminWhy;
+
+  /// No description provided for @workWithUsAreaAdminWhyRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Say why you are applying.'**
+  String get workWithUsAreaAdminWhyRequired;
+
+  /// No description provided for @workWithUsAreaAdminTermsAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'I accept the role terms'**
+  String get workWithUsAreaAdminTermsAccept;
+
+  /// No description provided for @workWithUsAreaAdminTermsRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept the terms first.'**
+  String get workWithUsAreaAdminTermsRequired;
+
+  /// No description provided for @workWithUsAreaAdminTermsClosed.
+  ///
+  /// In en, this message translates to:
+  /// **'Applications for the area-admin role are not open right now. Try again soon.'**
+  String get workWithUsAreaAdminTermsClosed;
+
+  /// No description provided for @workWithUsAreaAdminRegionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the area first.'**
+  String get workWithUsAreaAdminRegionRequired;
+
+  /// No description provided for @workWithUsAreaAdminAlready.
+  ///
+  /// In en, this message translates to:
+  /// **'You are already an area admin.'**
+  String get workWithUsAreaAdminAlready;
 
   /// No description provided for @workWithUsRejectedReason.
   ///
@@ -24789,6 +24921,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The last refresh failed. What you see is the last successful read.'**
   String get supplyReceiptsRefreshFailed;
+
+  /// Shown when a receipt amount or a non-empty receipt total is not available from the server.
+  ///
+  /// In en, this message translates to:
+  /// **'Not specified'**
+  String get supplyReceiptsAmountUnspecified;
 
   /// No description provided for @supplyReceiptsPayerCounter.
   ///

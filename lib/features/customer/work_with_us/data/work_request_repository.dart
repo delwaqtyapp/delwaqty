@@ -42,6 +42,43 @@ enum WorkRequestFailure {
   notEligible,
   upload,
   other,
+
+  /// The area-admin terms the owner publishes are not active, so the request
+  /// cannot be sent. The page says so in its own sentence before submit.
+  termsRequired,
+  invalidRegion,
+  whyRequired,
+  alreadyAreaAdmin,
+}
+
+/// The area-admin terms currently active (migration 525).
+///
+/// [AreaAdminTerms.active] is null until the owner publishes terms: the RPC
+/// returns zero rows then, and zero rows is the refusal - there is nothing to
+/// accept, so nobody can apply for the role.
+class AreaAdminTerms {
+  const AreaAdminTerms({
+    required this.version,
+    required this.baseSharePct,
+    required this.maxSharePct,
+    this.notesAr,
+  });
+
+  factory AreaAdminTerms.fromRow(Map<String, dynamic> row) => AreaAdminTerms(
+    version: row['version'] as int,
+    baseSharePct: (row['admin_base_share_pct'] as num?)?.toDouble() ?? 0,
+    maxSharePct: (row['admin_max_share_pct'] as num?)?.toDouble() ?? 0,
+    notesAr: (row['notes_ar'] as String?)?.trim(),
+  );
+
+  final int version;
+  final double baseSharePct;
+  final double maxSharePct;
+  final String? notesAr;
+
+  /// What the applicant accepts, and what submit_area_admin_request compares
+  /// against the active row.
+  String get termsVersion => version.toString();
 }
 
 class WorkRequestException implements Exception {
@@ -161,6 +198,71 @@ class WorkRequestRepository {
   Future<void> cancel(String id) async {
     await _client.rpc<dynamic>('cancel_work_request', params: {'p_id': id});
   }
+
+  /// The terms the owner has published, or null when none is active.
+  Future<AreaAdminTerms?> activeAreaAdminTerms() async {
+    final res = await _client.rpc<dynamic>('area_admin_terms_active');
+    if (res is List && res.isNotEmpty) {
+      return AreaAdminTerms.fromRow(
+        Map<String, dynamic>.from(res.first as Map),
+      );
+    }
+    return null;
+  }
+
+  /// Area admin goes through its own RPC (525): the region replaces the
+  /// service, the accepted terms version is required, and 1432 adds the reason
+  /// the applicant wants to work with us.
+  Future<void> submitAreaAdmin({
+    required String displayName,
+    required String idCardPath,
+    required String regionId,
+    required String termsVersion,
+    required String why,
+    String? contactPhone,
+  }) async {
+    try {
+      await _client.rpc<dynamic>(
+        'submit_area_admin_request',
+        params: {
+          'p_display_name': displayName,
+          'p_id_card_path': idCardPath,
+          'p_region_id': regionId,
+          'p_terms_version': termsVersion,
+          'p_contact_phone': contactPhone,
+          'p_why': why,
+        },
+      );
+    } on PostgrestException catch (e) {
+      final m = e.message;
+      if (m.contains('REQUEST_ALREADY_PENDING')) {
+        throw const WorkRequestException(WorkRequestFailure.alreadyPending);
+      }
+      if (m.contains('RATE_LIMITED')) {
+        throw const WorkRequestException(WorkRequestFailure.rateLimited);
+      }
+      if (m.contains('NOT_ELIGIBLE')) {
+        throw const WorkRequestException(WorkRequestFailure.notEligible);
+      }
+      if (m.contains('TERMS_REQUIRED')) {
+        throw const WorkRequestException(WorkRequestFailure.termsRequired);
+      }
+      if (m.contains('INVALID_REGION')) {
+        throw const WorkRequestException(WorkRequestFailure.invalidRegion);
+      }
+      if (m.contains('WHY_REQUIRED') || m.contains('WHY_TOO_LONG')) {
+        throw const WorkRequestException(WorkRequestFailure.whyRequired);
+      }
+      if (m.contains('ALREADY_AREA_ADMIN')) {
+        throw const WorkRequestException(WorkRequestFailure.alreadyAreaAdmin);
+      }
+      if (m.contains('ID_CARD_REQUIRED') ||
+          m.contains('INVALID_DOCUMENT_PATH')) {
+        throw const WorkRequestException(WorkRequestFailure.upload);
+      }
+      throw const WorkRequestException(WorkRequestFailure.other);
+    }
+  }
 }
 
 final workRequestRepositoryProvider = Provider<WorkRequestRepository>(
@@ -169,4 +271,9 @@ final workRequestRepositoryProvider = Provider<WorkRequestRepository>(
 
 final latestWorkRequestProvider = FutureProvider.autoDispose<WorkRequest?>(
   (ref) => ref.watch(workRequestRepositoryProvider).latest(),
+);
+
+/// Active area-admin terms, or null when the owner has not published any.
+final areaAdminTermsProvider = FutureProvider.autoDispose<AreaAdminTerms?>(
+  (ref) => ref.watch(workRequestRepositoryProvider).activeAreaAdminTerms(),
 );

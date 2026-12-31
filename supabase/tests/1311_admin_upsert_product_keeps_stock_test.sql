@@ -42,10 +42,10 @@ BEGIN
 
   -- A: the door itself. The default is what an edit that says nothing about stock gets.
   ASSERT (SELECT pg_get_function_arguments('public.admin_upsert_product'::regproc))
-           LIKE '%p_stock_quantity integer DEFAULT NULL%',
+           LIKE '%p_stock_quantity numeric DEFAULT NULL%',
     '1311 A: p_stock_quantity no longer defaults to NULL, so an edit that says nothing about stock writes one anyway';
   ASSERT (SELECT pg_get_function_arguments('public.admin_upsert_product'::regproc))
-           NOT LIKE '%p_stock_quantity integer DEFAULT 0%',
+           NOT LIKE '%p_stock_quantity numeric DEFAULT 0%',
     '1311 A: p_stock_quantity still defaults to 0';
 
   -- B: the defect. A rename and a price change, no quantity named.

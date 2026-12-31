@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:delwaqty/features/customer/work_with_us/data/work_request_repository.dart';
@@ -128,6 +129,7 @@ Future<void> _showCelebration(
     context: context,
     builder: (ctx) => Dialog(
       backgroundColor: Colors.transparent,
+      // Dialog defaults to 6dp and surface tint; blur and a hairline replace both.
       elevation: 0,
       insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
       // The card is always light: force the light tone (dark ink).
@@ -151,13 +153,6 @@ Future<void> _showCelebration(
                       colors: [Color(0xFFFFFFFF), Color(0xFFEFE7FF)],
                     ),
                     border: Border.all(color: Colors.white, width: 1.5),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x665B3DF0),
-                        blurRadius: 40,
-                        offset: Offset(0, 16),
-                      ),
-                    ],
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -347,15 +342,11 @@ class _CheckBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Color(0x55000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
-          ),
-        ],
+        border: Border.fromBorderSide(
+          BorderSide(color: AppColors.brandLavender, width: 2),
+        ),
       ),
       child: Image.asset(
         kCelebrationBadgeAsset,

@@ -32,6 +32,106 @@ namespace Delwaqty.Pos.Core.Tests
             };
         }
 
+        private static ImportPreview PreviewOf(string csv)
+        {
+            return CatalogImportRunner.Preview(csv, new List<CatalogProductRecord>(), new ImportOptions());
+        }
+
+        [Fact]
+        public void Preview_Names_An_Unknown_Column_That_Holds_Values()
+        {
+            // The typo'd header is the whole reason this exists: the shop's data for that column
+            // is not imported, and a preview that says nothing reports a clean import over a loss.
+            var preview = PreviewOf("name_ar,price,dosage_unit\r\nأرز,10,قرص\r\n");
+            Assert.Equal(new[] { "dosage_unit" }, preview.UnknownColumns);
+            Assert.True(preview.HasUnimportedColumns);
+            Assert.Equal(1, preview.NewCount);   // named, not refused: the rest of the file still lands
+            Assert.Equal(0, preview.RejectedCount);
+        }
+
+        [Fact]
+        public void Preview_Leaves_An_Empty_Unknown_Column_Quiet()
+        {
+            // A spare column nobody filled is not something the shop has to fix.
+            var preview = PreviewOf("name_ar,price,dosage_unit\r\nأرز,10,\r\n");
+            Assert.Empty(preview.UnknownColumns);
+            Assert.False(preview.HasUnimportedColumns);
+        }
+
+        [Fact]
+        public void Preview_Names_An_Unnamed_Column_That_Holds_Values()
+        {
+            var preview = PreviewOf("name_ar,price,\r\nأرز,10,قرص\r\n");
+            Assert.Equal(new[] { "(بدون اسم)" }, preview.UnknownColumns);
+        }
+
+        [Fact]
+        public void Preview_Names_A_Repeated_Column_Whose_Later_Copy_Holds_Values()
+        {
+            // Only the first copy is read, so the second copy's values are not imported. Case does
+            // not make two headers different columns; the name is reported as it was written.
+            var preview = PreviewOf("name_ar,price,Price\r\nأرز,10,12\r\n");
+            Assert.Equal(new[] { "Price" }, preview.DuplicateColumns);
+            Assert.Empty(preview.UnknownColumns);
+            Assert.True(preview.HasUnimportedColumns);
+            Assert.Equal(10m, preview.Rows[0].Price);   // the first copy wins, as it always did
+        }
+
+        [Fact]
+        public void Preview_Leaves_A_Repeated_Column_With_An_Empty_Later_Copy_Quiet()
+        {
+            var preview = PreviewOf("name_ar,price,price\r\nأرز,10,\r\n");
+            Assert.Empty(preview.DuplicateColumns);
+            Assert.False(preview.HasUnimportedColumns);
+        }
+
+        [Fact]
+        public void Preview_Does_Not_Report_A_Picture_Update_On_A_Re_Import_Of_The_Same_File()
+        {
+            // The till keeps a folder picture as a copy, so the catalogue holds a path while the
+            // row holds the name the shop typed. Re-importing the same sheet must come back
+            // unchanged: a preview that says "update" on every row of a no-op teaches the shop to
+            // ignore it, and the next real update goes unread.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p-1", "أرز", 10m, imageUrl: "/home/shop/pictures/bag.jpg"),
+            };
+            var csv = "name_ar,price,image\r\nأرز,10,bag.jpg\r\n";
+            var options = new ImportOptions { ImageFiles = new List<string> { "bag.jpg" } };
+            var preview = CatalogImportRunner.Preview(csv, shop, options);
+            Assert.Equal(ImportRowState.Unchanged, preview.Rows[0].State);
+            Assert.Empty(preview.Rows[0].Changes);
+        }
+
+        [Fact]
+        public void Preview_Still_Reports_A_Different_Picture_As_An_Update()
+        {
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p-1", "أرز", 10m, imageUrl: "/home/shop/pictures/bag.jpg"),
+            };
+            var csv = "name_ar,price,image\r\nأرز,10,box.jpg\r\n";
+            var options = new ImportOptions { ImageFiles = new List<string> { "bag.jpg", "box.jpg" } };
+            var preview = CatalogImportRunner.Preview(csv, shop, options);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+            Assert.Equal("image", preview.Rows[0].Changes[0].Field);
+        }
+
+        [Fact]
+        public void Preview_Does_Not_Read_A_Stored_Link_By_Its_Last_Segment()
+        {
+            // A link is a link. "https://cdn.example/bag.jpg" is not the folder's bag.jpg, and
+            // treating it as one would hide a real change.
+            var shop = new List<CatalogProductRecord>
+            {
+                Product("p-1", "أرز", 10m, imageUrl: "https://cdn.example/bag.jpg"),
+            };
+            var csv = "name_ar,price,image\r\nأرز,10,bag.jpg\r\n";
+            var options = new ImportOptions { ImageFiles = new List<string> { "bag.jpg" } };
+            var preview = CatalogImportRunner.Preview(csv, shop, options);
+            Assert.Equal(ImportRowState.Update, preview.Rows[0].State);
+        }
+
         private sealed class RecordingSink : ICatalogImportSink
         {
             public readonly List<ImportRow> Created = new List<ImportRow>();

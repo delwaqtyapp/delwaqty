@@ -218,13 +218,9 @@ class _AnimatedSuccessToastState extends State<AnimatedSuccessToast>
                       decoration: BoxDecoration(
                         color: const Color(0xFF101828).withValues(alpha: 0.96),
                         borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.25),
-                            blurRadius: 24,
-                            offset: const Offset(0, 10),
-                          ),
-                        ],
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.2),
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,

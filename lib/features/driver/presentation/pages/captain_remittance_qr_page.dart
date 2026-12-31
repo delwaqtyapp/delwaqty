@@ -126,7 +126,11 @@ String remittanceResultText(
     'TOKEN_EXPIRED' => l10n.remittanceTokenExpired,
     'NO_OPEN_OBLIGATIONS' => l10n.remittanceNoObligations,
     'AMOUNT_TOO_HIGH' => l10n.remittanceAmountTooHigh,
-    'NOT_A_DRIVER' || 'UNAUTHENTICATED' => l10n.remittanceNotDriver,
+    'NOT_A_DRIVER' => l10n.remittanceNotDriver,
+    // An expired or missing session is not the same refusal as a merchant
+    // scanning a captain's code with an account that is not a captain: telling
+    // him he is not a driver sends him to support instead of to sign in.
+    'UNAUTHENTICATED' => l10n.loginRequired,
     _ => l10n.error,
   };
 }

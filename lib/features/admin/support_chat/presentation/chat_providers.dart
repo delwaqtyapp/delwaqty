@@ -62,7 +62,10 @@ final customerMyRoomsProvider = FutureProvider<List<ChatRoom>>((ref) async {
   final authState = ref.watch(authStateProvider);
   final user = authState is AuthAuthenticated ? authState.user : null;
   if (user == null) return [];
-  return repo.getRoomsForParticipant(user.id);
+  // A closed room is not an open conversation: it leaves the list instead of
+  // sitting there looking open (owner report 2026-12-26).
+  final rooms = await repo.getRoomsForParticipant(user.id);
+  return rooms.where((r) => r.isActive).toList();
 });
 
 // All messages for a room (realtime stream; no loading flicker on send).

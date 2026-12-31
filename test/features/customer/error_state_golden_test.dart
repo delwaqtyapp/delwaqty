@@ -1,3 +1,6 @@
+import 'package:delwaqty/domain/entities/user.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/favorite.dart';
@@ -37,6 +40,7 @@ void main() {
       tester,
       page: const FavoritesPage(),
       overrides: [
+        authStateProvider.overrideWith(_GoldenSignedInAuth.new),
         favoriteRepositoryProvider.overrideWithValue(_FailingFavorites()),
       ],
     );
@@ -58,6 +62,7 @@ void main() {
       tester,
       page: const MyReservationsPage(),
       overrides: [
+        authStateProvider.overrideWith(_GoldenSignedInAuth.new),
         myReservationsProvider.overrideWith((ref) async {
           throw Exception('reservations read failed');
         }),
@@ -84,6 +89,7 @@ void main() {
       tester,
       page: const MyServiceBookingsPage(),
       overrides: [
+        authStateProvider.overrideWith(_GoldenSignedInAuth.new),
         myServiceBookingsProvider.overrideWith((ref) async {
           throw Exception('bookings read failed');
         }),
@@ -105,6 +111,17 @@ void main() {
       'goldens/error_service_bookings_320_ar_2x.png',
     );
   });
+}
+
+class _GoldenSignedInAuth extends AuthStateNotifier {
+  @override
+  AuthState build() => AuthState.authenticated(
+    user: User(
+      id: 'customer-1',
+      email: 'test@example.com',
+      createdAt: DateTime(2026, 1, 1),
+    ),
+  );
 }
 
 class _FailingFavorites implements FavoriteRepository {

@@ -11,10 +11,12 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/shimmer_loading.dart';
 import 'package:delwaqty/core/errors/app_error_text.dart';
+import 'package:delwaqty/core/utils/money_format.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/core/theme/app_text_styles.dart';
+import 'package:delwaqty/core/theme/home_glass.dart';
 
 /// Primary text color: deep indigo on light, near-white on dark.
 Color _primaryText(BuildContext context) =>
@@ -34,6 +36,7 @@ class WalletPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
     final authState = ref.watch(authStateProvider);
 
@@ -78,8 +81,8 @@ class WalletPage extends ConsumerWidget {
                 data: (balance) => Container(
                   width: double.infinity,
                   padding: const EdgeInsets.all(AppSpacing.d24),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
                       begin: AlignmentDirectional.topStart,
                       end: AlignmentDirectional.bottomEnd,
                       colors: [
@@ -89,13 +92,9 @@ class WalletPage extends ConsumerWidget {
                       ],
                     ),
                     borderRadius: AppSpacing.borderRadiusCard,
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.shadowFloat,
-                        blurRadius: 16,
-                        offset: Offset(0, 8),
-                      ),
-                    ],
+                    border: isDark
+                        ? Border.all(color: HomeGlass.cardBorder(true))
+                        : null,
                   ),
                   child: Column(
                     children: [
@@ -122,7 +121,7 @@ class WalletPage extends ConsumerWidget {
                       const SizedBox(height: AppSpacing.d8),
                       Text(
                         l10n.amountWithCurrency(
-                          balance.balance.toStringAsFixed(2),
+                          formatMoney(balance.balance),
                           l10n.currencySymbol,
                         ),
                         style: AppTextStyles.priceHero.copyWith(
@@ -389,7 +388,7 @@ class _TransactionTile extends StatelessWidget {
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(transaction.amount.toStringAsFixed(2), l10n.currencySymbol)}',
+                  '${isCredit ? '+' : '-'}${l10n.amountWithCurrency(formatMoney(transaction.amount), l10n.currencySymbol)}',
                   style: AppTextStyles.price.copyWith(color: amountColor),
                   maxLines: 1,
                 ),

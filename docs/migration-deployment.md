@@ -101,13 +101,14 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 ### What it refuses
 
 - a number at or below the recorded high-water. Production's registry
-  high-water is 1406 while master's top is 1419, so this is not a formality: it
+  high-water is 1422 (measured 2026-12-26 over 731 rows, read-only) while master's top
+  is 1425, so this is not a formality: it
   means a skipped migration cannot be slipped in under the current history.
   Both figures are copies: the high-water is stated with its source and its
   measuring read in `docs/MIGRATION_NUMBERS.md` (THE LINE), and the tree top is
   derived there by a command rather than typed. `tool/check_migration_numbers.py`
   fails when this line and that ledger disagree, because a number in a document
-  no checker reads is how this one came to say 877 while production was at 1406. A repair for a skipped
+  no checker reads is how this one came to say 877 while production was at 1406 at the time. A repair for a skipped
   number is a new migration at the top, the way 910 is a renumbered 752;
 - a version already in the registry;
 - a file whose text differs from what is recorded for its version (`--verify`);
@@ -430,6 +431,6 @@ to know a later file exists.
   inside it). 1408 guards the two RPCs and keeps that trap deliberately, at `1408:49-52`. The
   third door is closed by `1415_merchants_fulfillment_change_cannot_strand.sql`, which puts
   the check in a `BEFORE UPDATE OF fulfillment_type` trigger on `public.merchants` with no
-  role test at all, so every path passes through it. That file is not on master yet: it is
-  carried by PR #2082, and this line is here so that the day it lands the reader of 1408 can
-  find it, and so that the reader of 1408 today knows the enumeration is short by one.
+  role test at all, so every path passes through it. That file landed on master on 2026-12-23, in
+  the merge of PR #2082 (`702d033c4`), and this line is here so that a reader of 1408 knows the
+  enumeration is short by one and where the third door is closed.

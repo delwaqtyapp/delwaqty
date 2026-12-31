@@ -865,6 +865,7 @@ class _MerchantTile extends StatelessWidget {
               if (address.isNotEmpty || phone.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Card(
+                  // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
                   elevation: 0,
                   color: cs.surfaceContainerHighest.withValues(alpha: 0.35),
                   shape: RoundedRectangleBorder(
@@ -1072,8 +1073,10 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
     _categoryController = TextEditingController(
       text: p?['category'] as String? ?? '',
     );
+    // A product nobody counted opens empty, not at "0": a field showing 0 invites saving a
+    // count nobody took, and the server would then hold a zero the shop never entered.
     _stockController = TextEditingController(
-      text: (p?['stock_quantity'] ?? 0).toString(),
+      text: p?['stock_quantity'] == null ? '' : p!['stock_quantity'].toString(),
     );
     _imageController = TextEditingController(
       text: p?['image_url'] as String? ?? '',
@@ -1102,7 +1105,11 @@ class _ProductEditorDialogState extends State<_ProductEditorDialog> {
 
     final price = double.tryParse(_priceController.text.trim()) ?? 0;
     final compare = double.tryParse(_compareController.text.trim());
-    final stock = int.tryParse(_stockController.text.trim()) ?? 0;
+    // Blank means "not counted", and it is sent as null rather than 0: the server keeps the
+    // count a product already has when an edit names none, so a blank box no longer empties the
+    // shelf. A count that is typed has to be a whole number, because p_stock_quantity is an
+    // integer argument; anything else is dropped rather than turned into a zero.
+    final stock = int.tryParse(_stockController.text.trim());
 
     Navigator.of(context).pop({
       if (widget.product != null) 'id': widget.product!['id'],

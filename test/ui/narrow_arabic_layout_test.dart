@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -17,8 +16,10 @@ import 'package:delwaqty/features/customer/home_services/presentation/pages/serv
 import 'package:delwaqty/features/customer/home_services/presentation/pages/service_reviews_page.dart';
 import 'package:delwaqty/features/customer/location/presentation/providers/location_provider.dart';
 import 'package:delwaqty/features/customer/commerce/commerce_module.dart';
+import 'package:delwaqty/features/customer/commerce/domain/entities/merchant.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/cart.dart';
 import 'package:delwaqty/features/customer/commerce/domain/entities/order.dart';
+import 'package:delwaqty/features/customer/commerce/domain/repositories/merchant_repository.dart';
 import 'package:delwaqty/features/customer/commerce/domain/repositories/order_repository.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tracking_page.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/pages/orders_page.dart';
@@ -63,6 +64,8 @@ import 'package:delwaqty/services/admin/admin_providers.dart';
 import 'package:delwaqty/features/admin/presentation/widgets/intelligence_stat_grid.dart';
 import 'package:delwaqty/features/admin/domain/entities/platform_intelligence.dart';
 
+import '../helpers/golden_harness.dart';
+
 /// The two scales this suite runs at: 1.6 is the original batch, 2.0 is the
 /// definition of done since the 2x pass found the date-chip clip at 320 dp.
 const List<double> kTextScales = <double>[1.6, 2.0];
@@ -72,11 +75,15 @@ const List<double> kTextScales = <double>[1.6, 2.0];
 /// both text scales, populated with realistic fixtures. RenderFlex overflow
 /// throws inside widget tests, so `takeException() == null` plus content
 /// assertions prove the layout survives.
+/// A fixed booking date. The page defaults to tomorrow, so a golden that reads
+/// the device clock pins the day it was captured and reddens the next morning -
+/// which is what happened to these four frames: they rendered 28/12/2026
+/// because they were captured on 27 December.
+final _fixedBookingDate = DateTime(2026, 12, 21);
+
 void main() {
   setUpAll(() async {
-    final font = FontLoader('Cairo')
-      ..addFont(rootBundle.load('fonts/Cairo-400.ttf'));
-    await font.load();
+    await loadGoldenFonts(cairoWeights: const [400], materialIcons: true);
   });
 
   Future<void> pumpPage(
@@ -171,6 +178,9 @@ void main() {
             textScale: textScale,
             const RestaurantReviewsPage(merchantId: 'm1'),
             overrides: [
+              merchantRepositoryProvider.overrideWithValue(
+                _FakeMerchantRepository(),
+              ),
               reviewRepositoryProvider.overrideWithValue(
                 _FakeReviewRepository(),
               ),
@@ -317,7 +327,10 @@ void main() {
         await pumpPage(
           tester,
           textScale: textScale,
-          const ServiceBookingPage(categoryType: ServiceCategoryType.plumbing),
+          ServiceBookingPage(
+            categoryType: ServiceCategoryType.plumbing,
+            initialDate: _fixedBookingDate,
+          ),
           overrides: [
             serviceBookingRepositoryProvider.overrideWithValue(
               _FakeBookingRepository(),
@@ -330,6 +343,105 @@ void main() {
       });
     });
   }
+
+  group('ServiceBookingPage essential field hints', () {
+    for (final bookingTextScale in [1.0, 2.0]) {
+      testWidgets(
+        '320 / ${bookingTextScale}x Arabic keeps every booking hint whole',
+        (tester) async {
+          await pumpPage(
+            tester,
+            textScale: bookingTextScale,
+            ServiceBookingPage(
+              categoryType: ServiceCategoryType.plumbing,
+              initialDate: _fixedBookingDate,
+            ),
+            overrides: [
+              serviceBookingRepositoryProvider.overrideWithValue(
+                _FakeBookingRepository(),
+              ),
+              userLocationProvider.overrideWith(_FakeUserLocationNotifier.new),
+            ],
+          );
+          await drainSystemFontsChange(tester);
+          // The frame draws the date it was given, not the day the suite runs.
+          expect(
+            find.text('21/12/2026'),
+            findsWidgets,
+            reason: 'the booking date must be the one the test supplied',
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          for (final text in [
+            'اختر عنوان التوصيل',
+            'اشرح المشكلة بالتفصيل...',
+            'ملاحظات إضافية (اختياري)',
+            'محمد أحمد عبدالله السيد',
+          ]) {
+            expect(find.text(text), findsOneWidget);
+            expect(
+              tester
+                  .renderObject<RenderParagraph>(find.text(text))
+                  .didExceedMaxLines,
+              isFalse,
+              reason: '$text must not be ellipsized',
+            );
+          }
+          final dateLabel = find.byWidgetPredicate(
+            (widget) =>
+                widget is Text &&
+                RegExp(r'^\d{1,2}/\d{1,2}/\d{4}$').hasMatch(widget.data ?? ''),
+          );
+          expect(dateLabel, findsOneWidget);
+          expect(
+            tester.getSize(dateLabel).width,
+            greaterThan(tester.getSize(dateLabel).height),
+          );
+          final addressField = tester.widget<TextField>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is TextField &&
+                  widget.decoration?.hintText == 'اختر عنوان التوصيل',
+            ),
+          );
+          final notesField = tester.widget<TextField>(
+            find.byWidgetPredicate(
+              (widget) =>
+                  widget is TextField &&
+                  widget.decoration?.hintText == 'ملاحظات إضافية (اختياري)',
+            ),
+          );
+          expect(addressField.decoration?.hintMaxLines, 2);
+          expect(addressField.minLines, 2);
+          expect(notesField.decoration?.hintMaxLines, 3);
+          expect(notesField.minLines, 2);
+          expectEveryGlyphHasALoadedFont(
+            tester,
+            loadedFamilies: {'Cairo', 'MaterialIcons'},
+          );
+          await expectLater(
+            find.byType(ServiceBookingPage),
+            matchesGoldenFile(
+              'goldens/service_booking_overview_320_scale${bookingTextScale == 1.0 ? 10 : 20}.png',
+            ),
+          );
+          await tester.ensureVisible(find.text('ملاحظات إضافية (اختياري)'));
+          await tester.pumpAndSettle();
+          expectEveryGlyphHasALoadedFont(
+            tester,
+            loadedFamilies: {'Cairo', 'MaterialIcons'},
+          );
+          await expectLater(
+            find.byType(ServiceBookingPage),
+            matchesGoldenFile(
+              'goldens/service_booking_hints_320_scale${bookingTextScale == 1.0 ? 10 : 20}.png',
+            ),
+          );
+        },
+      );
+    }
+  });
 
   for (final textScale in kTextScales) {
     group('AdminDriversPage driver card', () {
@@ -486,6 +598,24 @@ void main() {
       );
     });
   }
+}
+
+class _FakeMerchantRepository implements MerchantRepository {
+  @override
+  Future<Merchant?> getMerchantById(String id) async => Merchant(
+    id: id,
+    name: 'مطعم تجريبي',
+    type: MerchantType.restaurant,
+    latitude: 30.0,
+    longitude: 31.0,
+    rating: 4.8,
+    ratingCount: 1234,
+    createdAt: DateTime(2026, 1, 1),
+  );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      throw UnimplementedError('${invocation.memberName} is not used here');
 }
 
 class _FakeReviewRepository implements ReviewRepository {
@@ -798,6 +928,7 @@ void _registerOrderPageTests(
         const OrdersPage(),
         settle: false,
         overrides: [
+          authStateProvider.overrideWith(_FakeAuthenticatedNotifier.new),
           orderRepositoryProvider.overrideWithValue(
             _FakeOrderRepository(orders: [_trackingOrder()]),
           ),

@@ -192,8 +192,13 @@ BEGIN
   PERFORM public.grant_admin_permission(a1, 'FINANCIAL_VIEW', r1);
   -- a1 holds every owner-only code explicitly, so the refusals below come
   -- from the owner-only rule and not from a missing hold
+  -- 1433: ADMIN_CREATE is out of this list. grant_admin_permission now refuses
+  -- the whole ADMIN_ prefix for everyone, the owner included, so the setup
+  -- grant that used to succeed here would abort the fixture before any
+  -- assertion ran. The refusal of a delegate granting it is still asserted
+  -- below - it now comes from the prefix rule rather than from owner-only.
   PERFORM public.grant_admin_permission(a1, c, r1)
-    FROM unnest(ARRAY['ADMIN_CREATE','VERIFICATION_GRANT','MEMBER_MODERATE','MEMBER_VIEW_DOCUMENTS','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY','AUDIT_LOG_VIEW']) AS c;
+    FROM unnest(ARRAY['VERIFICATION_GRANT','MEMBER_MODERATE','MEMBER_VIEW_DOCUMENTS','MEMBER_VIEW_LOCATION','MEMBER_VIEW_CHAT_HISTORY','AUDIT_LOG_VIEW']) AS c;
   -- 744 R1: a delegate may grant only a code he holds the appointment right
   -- for, so the owner also grants a1 the appointment rights for the two
   -- delegable codes a1 passes on below. Owner-only codes get no appointment
@@ -216,7 +221,9 @@ BEGIN
   -- financial / owner-only, even though a1 holds FINANCIAL_VIEW
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'FINANCIAL_VIEW', r1), 'financial delegated');
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'MEMBER_BAN', r1), 'ban delegated');
-  PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'ADMIN_CREATE', r1), 'admin mgmt delegated');
+  -- 1433: refused by the ADMIN_ prefix rule, for every caller and every code
+  -- under it - not by the owner-only rule this line used to exercise.
+  PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'ADMIN_CREATE', r1), 'admin mgmt delegated (1433 prefix refusal)');
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'VERIFICATION_GRANT', r1), 'verification delegated');
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'MEMBER_MODERATE', r1), 'moderate delegated');
   PERFORM pg_temp.must_fail(format('SELECT public.grant_admin_permission(%L,%L,%L)', a2, 'MEMBER_VIEW_DOCUMENTS', r1), 'documents delegated');

@@ -1289,6 +1289,35 @@ class DoBlockTargets(unittest.TestCase):
         block = "BEGIN PERFORM 'public.assign_admin_role(uuid)'::regprocedure; END;"
         self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
 
+    def test_a_signature_split_mid_identifier_is_refused(self):
+        # The defect this case exists for: the backward scan took the nearest preceding literal,
+        # so this block credited `adjust` - a function it does not touch - while the name it
+        # installs is wallet_adjust. A credit is the wrong direction, so it refuses.
+        block = ("BEGIN PERFORM (('public.wallet_' || "
+                 "'adjust(uuid,numeric,text)')::regprocedure); END;")
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+    def test_a_to_regprocedure_argument_split_mid_identifier_is_refused(self):
+        block = ("BEGIN PERFORM to_regprocedure(('public.wallet_' || "
+                 "'adjust(uuid,numeric,text)')); END;")
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+    def test_a_schema_split_at_the_dot_is_still_an_install(self):
+        # The narrowing: concatenation alone is not the defect. This split is at the dot, the
+        # second literal is the signature, and refusing it would fire on correct code.
+        block = "BEGIN PERFORM ('public.' || 'assign_admin_role(uuid)')::regprocedure; END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_schema_concatenated_with_a_variable_credits_nothing(self):
+        # The tree's two live `|| ... ::regprocedure` sites, 431:56 and 435:192, concatenate
+        # 'public.' with a variable. Neither is a split identifier and neither is credited.
+        block = ("DECLARE v_name text := 'assign_admin_role(uuid)'; BEGIN\n"
+                 "  PERFORM ('public.' || v_name)::regprocedure;\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
     def test_a_values_list_of_signatures_is_an_install(self):
         block = ("DECLARE r record; BEGIN\n"
                  "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ SELECT 1; $a$),\n"
@@ -1394,6 +1423,60 @@ def _walk(suite):
             yield from _walk(item)
         else:
             yield item
+
+
+class LACallExpressionInsideAReplacePairIsNotAnInstall(unittest.TestCase):
+    """Group L: an anchor that mentions a function is not a function being installed.
+
+    1423's products_stock_accounting block carries the anchor 'round(v_shelf + v_store)::int'
+    before its to_regprocedure call. The sweep reported an install of a function named `round`
+    - a name invented from the anchor's first token - beside the install the block really
+    performs, and the count looked plausible because one of the two was real.
+
+    Both directions are asserted: the real target still reports, and the call expression inside
+    the pair does not. A fix that only stopped naming `round` could have done it by naming
+    nothing at all.
+    """
+
+    # The argument is the DO block's CONTENT, which is what the sweep passes: the body of the
+    # dollar literal, not the DO statement around it.
+    BLOCK = """
+DECLARE
+  v_oid oid := to_regprocedure('public.products_stock_accounting()');
+  v_def text;
+  v_old text := $o$round(v_shelf + v_store)::int$o$;
+  v_new text := $o$round(v_shelf + v_store, 3)$o$;
+BEGIN
+  v_def := pg_get_functiondef(v_oid);
+  v_def := replace(v_def, v_old, v_new);
+  EXECUTE v_def;
+END
+"""
+
+    def test_the_real_target_still_reports(self):
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(self.BLOCK))
+
+    def test_the_call_expression_is_not_a_target(self):
+        self.assertNotIn("round", sb.do_block_targets(self.BLOCK))
+
+    def test_a_literal_cast_to_regprocedure_still_names(self):
+        block = """
+DECLARE v_oid oid := 'public.products_stock_accounting()'::regprocedure;
+BEGIN
+  EXECUTE pg_get_functiondef(v_oid);
+END
+"""
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(block))
+
+    def test_a_message_holding_a_call_is_not_a_target(self):
+        block = """
+DECLARE v_oid oid := to_regprocedure('public.products_stock_accounting()');
+BEGIN
+  RAISE NOTICE 'rewriting products_stock_accounting (round(v_shelf)::int)';
+  EXECUTE pg_get_functiondef(v_oid);
+END
+"""
+        self.assertEqual(("products_stock_accounting",), sb.do_block_targets(block))
 
 
 if __name__ == "__main__":

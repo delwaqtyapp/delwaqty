@@ -44,6 +44,36 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task Create_With_No_Count_Posts_Null_And_Zero_Stays_Zero()
+        {
+            // The two states are the whole point: null is untracked (always sellable), 0 is a
+            // tracked empty shelf the till refuses to sell. A caller that never counted must not
+            // be able to reach 0 by leaving the box blank.
+            var untracked = new StubHandler().Ok("[{\"id\":\"p-20\"}]");
+            var creator = new ProductCreator(
+                new SyncClient("https://x.supabase.co", "anon", new HttpClient(untracked)), "m-1");
+            var dbPath = Path.Combine(Path.GetTempPath(), "retail-" + System.Guid.NewGuid() + ".db");
+            try
+            {
+                using (var cache = new RetailCatalogCache(dbPath))
+                {
+                    await creator.CreateAsync(cache, "Installation", "تركيب", 100m, null, null);
+                    Assert.Contains("\"stock_quantity\":null", untracked.Requests[0].Body);
+                    Assert.DoesNotContain("\"stock_quantity\":0", untracked.Requests[0].Body);
+                    Assert.Null(cache.ById("p-20").Stock);
+                }
+            }
+            finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); File.Delete(dbPath); }
+
+            var zero = new StubHandler().Ok("[{\"id\":\"p-21\"}]");
+            var zeroCreator = new ProductCreator(
+                new SyncClient("https://x.supabase.co", "anon", new HttpClient(zero)), "m-1");
+            await zeroCreator.CreateAsync(null, "Empty shelf", "رف فاضي", 10m, 0m, null);
+            Assert.Contains("\"stock_quantity\":0", zero.Requests[0].Body);
+            Assert.DoesNotContain("\"stock_quantity\":null", zero.Requests[0].Body);
+        }
+
+        [Fact]
         public async System.Threading.Tasks.Task Publish_Carries_Every_Field_The_Till_Holds()
         {
             var stub = new StubHandler().Ok("[{\"id\":\"p-10\"}]");

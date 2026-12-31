@@ -113,7 +113,7 @@ jobs:
           # the test job, unconditionally, with its own self-test). A tool script on
           # neither list is unclassified on purpose: that is how the next generator gets
           # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin)\.py$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
+          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin|check_no_assert)\.py$|tool/no_assert_baseline\.txt$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
           unclassified=$(echo "$files" | grep -vE "$known" || true)
           if [ -n "$unclassified" ]; then
             echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
@@ -147,6 +147,9 @@ jobs:
     permissions:
       contents: read
     steps:
+      # fetch-depth: 0 because the rollback-record gate below diffs against the base branch, and a
+      # shallow clone has no merge base. Without it the diff would fail, and a failing diff that is
+      # allowed to pass is how this step would have gone green while checking nothing.
       - uses: actions/checkout@v4
         with:
           # The migration deadness check diffs `origin/<base>...HEAD`, which is a three-dot
@@ -300,6 +303,16 @@ jobs:
           python3 tool/check_migration_filenames.py --self-test
           python3 tool/check_migration_filenames.py
 
+      - name: ASSERT is not a guard
+        # 1001:52 states the doctrine in its own words - "RAISE, never ASSERT -
+        # plpgsql.check_asserts is a session setting an applier can switch off" - and
+        # nothing enforced it: 488 ASSERTs stand in 65 migrations, and a new one would
+        # join them without a word. The baseline may only shrink, and --write-baseline
+        # is the only way it moves.
+        run: |
+          python3 tool/check_no_assert.py --self-test
+          python3 tool/check_no_assert.py
+
       - name: Rollback SQL parse check
         # 613, 614 and 615 shipped rollbacks ending `END $r;` instead of
         # `END $r$;`: Postgres 42601, so the safety net for three live money
@@ -335,6 +348,42 @@ jobs:
           python3 tool/check_chain_registry.py --self-test
           python3 tool/check_chain_registry.py
 
+      - name: A new or changed rollback file records that it ran
+        # --require-record is the mode a new or changed rollback file has to satisfy: a rollback keeps
+        # its registry row on purpose, so supabase_migrations.rollback_records is the only place that
+        # can say the fix is gone. It was written, documented as the CI mode, and then run nowhere -
+        # so it could not pass and nobody found out. That is the defect: a guard that is not run looks
+        # exactly like a guard.
+        #
+        # It is scoped to the files this PR touches. The 205 rollbacks written before 1038 carry no
+        # record and the sweep that brings them up is its own change; a mode run over the whole tree
+        # today would fail on all of them and the step would be switched off within a day, which is
+        # how a gate becomes decoration. The whole-tree sweep above still runs, and still has to pass.
+        run: |
+          set -uo pipefail
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "not a pull request: the record gate ran on the PR that changed the file"
+            exit 0
+          fi
+          # A gate that cannot answer must not pass. A shallow clone, a renamed base ref or a fetch
+          # that quietly did nothing would all leave the diff empty, and an empty diff reads exactly
+          # like "no rollback changed" - which is the silent pass this mode was written to end.
+          if ! git merge-base "origin/${{ github.base_ref }}" HEAD > /dev/null 2>&1; then
+            echo "::error::cannot reach origin/${{ github.base_ref }} from this checkout, so the record gate cannot answer"
+            exit 1
+          fi
+          changed=$(git diff --name-only --diff-filter=ACMR "origin/${{ github.base_ref }}...HEAD" -- supabase/rollback/)
+          if [ -z "$changed" ]; then
+            echo "no rollback file changed in this PR"
+            exit 0
+          fi
+          echo "$changed"
+          rc=0
+          for f in $changed; do
+            python3 tool/check_rollback_file.py --require-record "$f" || rc=1
+          done
+          exit $rc
+
       - name: SQL parse check
         # tool/check_sql_parse.py parses every migration and every rollback with
         # PostgreSQL's own grammar. It is the only gate that reads a rollback
@@ -351,6 +400,34 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet 'pglast==8.9'
           python3 tool/check_sql_parse.py
+
+      - name: SQL parse check self-test
+        # The checker's own cases, run here so they cannot rot: a self-test no workflow invokes is
+        # a test that stops being true without anyone noticing. It covers the shapes the checker
+        # must read (a folded body, a body across a comment), the shapes it must not invent a pass
+        # for, and the one it exists for - a function body inside a folded EXECUTE that will not
+        # run. It also pins the excusal: a typo'd variable produces the same message as the one
+        # pinned entry, and the case asserts the words alone do not excuse it.
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet 'pglast==8.9'
+          python3 tool/check_sql_parse.py --self-test
+
+      - name: The removed-text pattern lists match the arrays that mirror them
+        # A migration's tripwire runs once, at its own position, and can never see a later re-emit.
+        # The pgTAP test that carries the same list is the standing check that runs on every CI run,
+        # and on 2026-12-26 that copy held twelve of the fourteen texts while its header called them
+        # "the thirteen texts" - three things wrong and each invisible to the other two. This
+        # compares the two lists as sets, both directions, and checks a stated count against the
+        # array in the file that states it.
+        #
+        # It refuses rather than passes when there is nothing to compare: a checker whose population
+        # is empty has compared nothing, and "compared nothing" reported as a pass is the defect
+        # class it exists to catch.
+        run: |
+          set -euo pipefail
+          python3 tool/check_pattern_lists.py --self-test
+          python3 tool/check_pattern_lists.py
 
       - name: The body sweep reads every migration, and names the ones it cannot
         # The sweep counts files and bodies, and used to call a file green when it found no body in
@@ -423,6 +500,16 @@ jobs:
           set -euo pipefail
           python3 tool/check_ar_register.py --self-test
           python3 tool/check_ar_register.py
+      - name: No echo runs a variable through backticks
+        # A variable inside backticks inside an echo hands the variable VALUE to the shell as a
+        # command line: `echo "value is `$thing`"` runs whatever $thing holds. It usually still
+        # prints something, which is why it survives review. The instance that motivated this was
+        # fixed by hand in tool/merge_gate.sh; this is the class, and the check states its own
+        # coverage on every run - tool/*.sh one line at a time, no workflow run: blocks.
+        run: |
+          python3 tool/check_echo_backticks.py --self-test
+          python3 tool/check_echo_backticks.py
+
       - name: Every checker carries a self-test
         # A checker that has never been shown to fail on a broken input is a note
         # that exits 0. 613, 614 and 615 shipped rollbacks that did not parse and
@@ -556,6 +643,13 @@ jobs:
         #
         # The ledger ships as a patch, so on a tree that does not carry it there is nothing
         # to check and this says so rather than passing. The self-test always runs.
+        #
+        # THE TREE THIS READS. `--tree-ref HEAD`, so the counts are checked against the tree the pull
+        # request becomes rather than against master. Until now a migration could land with its row
+        # promised for a later cut: the check compared the document with master, master did not yet
+        # carry the migration, and the promise read as green. On 2026-12-26 that shape cost three holds
+        # on one pull request. At a pull request head the migration and its row now have to arrive in
+        # the same commit; on a push to master HEAD is master, so that run checks what it always did.
         env:
           # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
           # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
@@ -577,12 +671,88 @@ jobs:
           # with the file.
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 tool/check_ledger.py --self-test
-          if [ -f docs/MIGRATION_NUMBERS.md ]; then
-            python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md
-          else
-            echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
-          fi
+          # The wrapper is what puts this step's name in the check annotation when it fails. Without it
+          # the annotation is "Process completed with exit code 1" and nothing else, which is how three
+          # heads went red tonight with three lanes unable to say which step it was.
+          #
+          # The ledger's rows name pushed refs, and a pull request checkout carries almost none of them:
+          # measured 2026-12-25 on a depth-1 clone, 3 refs and 203 findings before the fetch below, 2157
+          # refs and 0 after it. Without the fetch the checker cannot look, and a row it cannot look at is
+          # reported as unverifiable: honest, but not the same thing as checked. The fetch is bounded to
+          # branches and uses the token this step already holds when there is one. A failed fetch used to
+          # fall through to that honest path rather than failing the step; it no longer does. The ref floor
+          # below refuses it, because a checker that cannot look is not a green, and "unverifiable" inside
+          # a passing step is exactly the shape this step exists to remove.
+          bash tool/ci_step.sh --self-test
+          bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
+            set -e
+            refspec="+refs/heads/*:refs/remotes/origin/*"
+            # The credential is scoped to github.com and the trace variables are unset, matching the
+            # pr/ fetch inside check_ledger.py: an unscoped http.extraheader follows any host git
+            # contacts in that command, redirects included, and the git trace variables print argv and
+            # request headers - which is where the token lives for this one call.
+            unset_trace="env -u GIT_TRACE -u GIT_TRACE2 -u GIT_TRACE2_EVENT -u GIT_TRACE2_PERF -u GIT_TRACE_PACKET -u GIT_TRACE_CURL -u GIT_TRACE_CURL_NO_DATA -u GIT_CURL_VERBOSE -u GIT_HTTP_DEBUG"
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              $unset_trace git \
+                -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf %s "x-access-token:$GITHUB_TOKEN" | base64 -w0)" \
+                fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            else
+              $unset_trace git fetch --no-tags origin "$refspec" \
+                || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
+            fi
+            # THE REF FLOOR. A fetch that did not happen used to be invisible: the step carried on, the
+            # checker reported the rows it could not look at, and it exited 0 on a step that looked
+            # green. Measured 2026-12-28: a depth-1 checkout sees 2 remote branches and a full fetch of
+            # refs/heads sees 2222. Count them and refuse below the floor, so a failed fetch is red.
+            # This is the refs the checkout can see, not the ledger floor the checker prints about. 500 is a
+            # measurement with room, not a constant: the tree had 2222 branches when it was set and a depth-1
+            # checkout sees 2. If a pruning campaign ever takes the repo under it, every run reddens and the
+            # number is what moves.
+            refs=$(git for-each-ref refs/remotes/origin | wc -l)
+            if [ "$refs" -lt 500 ]; then
+              echo "check_ledger: only $refs remote branches are visible after the fetch, where a full fetch of refs/heads sees 2222 and a depth-1 checkout sees 2, so this run cannot see the refs the ledger names. Refusing rather than reporting rows unverifiable."
+              exit 1
+            fi
+            python3 tool/check_ledger.py --self-test
+            # On failure this step says what it found. The job log needs admin; the step summary and the
+            # check-run annotations do not, and a red whose message nobody can read is why three lanes
+            # spent an afternoon guessing at this step.
+            #
+            # No pipe between the checker and its status: it writes to a file and rc is the status the
+            # checker returned. Reading a status through a pipe produced three wrong facts on this
+            # repository today, one of them from this lane.
+            #
+            # NO APOSTROPHES IN THIS BLOCK. It sits inside a single-quoted bash -c argument, so one
+            # apostrophe closes the argument early and the whole step becomes a syntax error - exit 2,
+            # no output, no annotation. Measured on this very step at e11d5caf.
+            if [ -f docs/MIGRATION_NUMBERS.md ]; then
+              set +e
+              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD > /tmp/check_ledger.out 2>&1
+              rc=$?
+              set -e
+              cat /tmp/check_ledger.out
+              if [ "$rc" -ne 0 ]; then
+                # Annotations first. The summary below is for a human reading the run page, not for an
+                # agent - a step summary never reaches the API - so the annotations are the channel that
+                # matters, and a failed append must not take them with it.
+                awk "/FINDINGS:/{f=1} f" /tmp/check_ledger.out > /tmp/check_ledger.findings
+                head -n 10 /tmp/check_ledger.findings > /tmp/check_ledger.top
+                while IFS= read -r line; do
+                  echo "::error::$line"
+                done < /tmp/check_ledger.top
+                {
+                  echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
+                  echo ""
+                  echo "The last 20 lines from the checker:"
+                  echo ""
+                  tail -n 20 /tmp/check_ledger.out
+                } >> "$GITHUB_STEP_SUMMARY" || true
+                exit "$rc"
+              fi
+            else
+              echo "check_ledger: docs/MIGRATION_NUMBERS.md is not in this tree (it ships as a patch); the self-test above is all that can run here"
+            fi'
       - name: Every checker is named by a workflow
         # The checkers are not discovered by anything: a job runs each one by name, so
         # a checker that ships with a --self-test and refuses an empty input but is
@@ -1568,3 +1738,34 @@ jobs:
             # covers the one legitimate miss, a role dropped by an earlier run.
             psql "$DB" -q -v ON_ERROR_STOP=1 -c "drop role if exists \"$r\";"
           done
+      - name: A touched migration's rollback runs, and restores what it claims
+        if: ${{ needs.changes.outputs.db != 'false' }}
+        # The three rollback checks above read the files. This one RUNS them. On 2026-12-27 five
+        # migrations whose rollbacks had never executed anywhere were about to be applied to
+        # production, and 1432's rollback is why reading is not enough: the constraint it has to
+        # remove is one a script can report success without touching, because a rollback that exits
+        # 0 has proved only that psql did not fail.
+        #
+        # It runs here, on the chain database this job already built, because the chain apply is the
+        # expensive half and this must not pay for it twice. It is scoped to the migrations the diff
+        # touches, so a pull request that changes no migration runs nothing and pays nothing.
+        #
+        # LAST IN THE JOB, on purpose: it takes the chain database backwards, and every step above
+        # expects it fully applied. A migration that creates or replaces nothing - 129 of 559 in the
+        # tree are that shape - gets its own EXECUTION ONLY line saying nothing was asserted about
+        # it, rather than a success sentence it did not earn.
+        run: |
+          set -uo pipefail
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          python3 tool/check_rollback_restores.py --self-test
+          # The EVENT decides the range, and the decision lives in the tool rather than here so the
+          # self-test can drive it. Three shapes: pull_request reads the base ref, push reads the
+          # before commit, and merge_group reads HEAD^1 - github.base_ref and github.event.before
+          # are both empty on a merge queue run, so a two-arm resolution takes its error branch
+          # there and reds a required check on every pull request that reaches the queue. That arm
+          # has a case in the self-test above, so the next person to touch this finds out from a
+          # test rather than from a wedged queue.
+          python3 tool/check_rollback_restores.py --db-url "$DB" \
+            --event "${{ github.event_name }}" \
+            --base-ref "${{ github.base_ref }}" \
+            --before "${{ github.event.before }}"

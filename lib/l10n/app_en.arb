@@ -379,6 +379,7 @@
   "noResults": "No results found",
   "errorLoading": "Something went wrong. Please try again.",
   "nearbyEmptyHint": "No merchants found nearby. Try expanding your search.",
+  "nearbyServiceEmptyHint": "No service providers nearby. Try expanding your search.",
   "homeDistanceKm": "{km} km",
   "@homeDistanceKm": {
     "placeholders": {
@@ -527,6 +528,7 @@
   "inStock": "In Stock",
   "writeReview": "Write a Review",
   "ratingBreakdown": "Rating Breakdown",
+  "ratingBreakdownIncludesProducts": "Includes restaurant and product reviews ({count})",
   "basedOnReviews": "Based on {count} reviews",
   "noReviewsYet": "No reviews yet",
   "noComment": "No comment",
@@ -694,6 +696,26 @@
   "bankTransfer": "Bank Transfer",
   "confirmTopUp": "Confirm Top Up",
   "loginToViewWallet": "Please log in to view your wallet",
+  "loginToViewFavorites": "Please log in to view your favorites",
+  "@loginToViewFavorites": {
+    "description": "Shown when a signed-out customer opens Favorites."
+  },
+  "loginToViewReservations": "Please log in to view your reservations",
+  "@loginToViewReservations": {
+    "description": "Shown when a signed-out customer opens My Reservations."
+  },
+  "loginToViewServiceBookings": "Please log in to view your service bookings",
+  "@loginToViewServiceBookings": {
+    "description": "Shown when a signed-out customer opens service bookings."
+  },
+  "loginToViewOrders": "Please log in to view your orders",
+  "@loginToViewOrders": {
+    "description": "Shown when a signed-out customer opens My Orders."
+  },
+  "loginToViewAddresses": "Please log in to view your saved addresses",
+  "@loginToViewAddresses": {
+    "description": "Shown when a signed-out customer opens saved addresses."
+  },
   "driverDashboard": "Dashboard",
   "deliveryAccess": "Your Access",
   "deliveryAccessSubtitle": "Delivery operational profile",
@@ -1418,6 +1440,7 @@
   "callDeclinedLabel": "Call declined",
   "callEndedLabel": "Call ended",
   "deleteChat": "Delete Chat",
+  "deleteChatRefused": "This conversation cannot be deleted: order chats are kept 30 days after closing, and deletion is limited to the owner or an admin inside their own scope. Use close instead.",
   "deleteChatConfirmTitle": "Delete chat?",
   "deleteChatConfirm": "This chat and all its messages will be permanently deleted.",
   "someoneIsTyping": "Typing...",
@@ -2002,8 +2025,8 @@
   "bookingErrorTryAgain": "Error, try again",
   "chooseServiceProvider": "Choose merchant",
   "errorTitle": "Error",
-  "failedToLoadProviders": "Failed to load merchants",
-  "noProvidersAvailable": "No merchants available",
+  "failedToLoadProviders": "Failed to load service providers.",
+  "noProvidersAvailable": "No service providers available",
   "noAvailableProviders": "No available merchants found",
   "dateAndTimeOfBooking": "Date and time of booking",
   "problemDescription": "Problem description",
@@ -2300,8 +2323,8 @@
   "pickupAddress": "Pickup address",
   "dropoffAddress": "Drop-off address",
   "myRequests": "My requests",
-  "noProvidersFound": "No merchants found",
-  "noProvidersNearby": "No merchants near you. Try a larger radius or check back later",
+  "noProvidersFound": "No service providers found",
+  "noProvidersNearby": "No service providers near you. Try a larger radius or check back later",
   "searchRadius": "Search radius",
   "perHour": "/ hour",
   "scheduledTime": "Scheduled time (optional)",
@@ -2414,8 +2437,8 @@
   "fare": "Fare",
   "expectedMinutes": "{minutes} min",
   "expectedKm": "{km} km",
-  "selectServiceProvider": "Choose a merchant",
-  "noProvidersDescription": "No merchants were found for this category.",
+  "selectServiceProvider": "Choose a service provider",
+  "noProvidersDescription": "Try changing the date or time.",
   "bookingDateTime": "Booking date and time",
   "problemDescriptionHint": "Describe the problem in detail...",
   "additionalNotes": "Additional notes (optional)",
@@ -2562,11 +2585,21 @@
   "whatsappVerifiedSuccess": "Phone number verified via WhatsApp successfully!",
   "invalidOtpCode": "Invalid or expired verification code.",
   "pickLocationOnMap": "Pick Exact Location on Map",
+  "pickLocationOnMapCompact": "Pick location",
   "exactLocationRequired": "Pick your exact location on the map so the courier can find you.",
   "pickOnMap": "Pick on map",
   "smartGpsHighPrecision": "Ultra-Precise Smart GPS",
   "acquiringHighAccuracyGps": "Locking onto high-precision satellite signal…",
+  "acquiringLocationCompact": "Finding location",
   "gpsLockedWithinMeters": "High-accuracy GPS locked (±{meters}m)",
+  "gpsAccuracyCompact": "±{meters}m accuracy",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "@gpsLockedWithinMeters": {
     "placeholders": {
       "meters": {
@@ -2575,6 +2608,7 @@
     }
   },
   "dragMapToRefineLocation": "Move the map to place the pin at your exact doorstep",
+  "dragMapToRefineLocationCompact": "Drag the map to choose the location",
   "confirmSelectedLocation": "Confirm Exact Location",
   "selectedAddressLabel": "Selected Location",
   "useSmartGpsLocation": "Detect My Location Precisely",
@@ -3702,6 +3736,7 @@
   "workRequestTypeAreaAdmin": "Area admin",
   "workRequestFieldFullName": "Full name",
   "workRequestFieldService": "Service",
+  "workRequestFieldWhy": "Why they want to work with us",
   "workRequestDocuments": "Documents",
   "adminUrgentInbox": "Needs attention now",
   "workRequestTypeMerchant": "Merchant",
@@ -3805,6 +3840,15 @@
   "workWithUsErrRate": "Too many requests today. Try again tomorrow.",
   "workWithUsErrUpload": "Could not upload the file. Try again.",
   "workWithUsErrNotEligible": "Only active customer accounts can send this request.",
+  "workWithUsAreaAdminRole": "Area admin: you look after a whole area - visit shops, sign them up, show them how to use the app, and raise any problem in your area. The request goes to the office, and they contact you directly.",
+  "workWithUsAreaAdminRegion": "The area you will look after",
+  "workWithUsAreaAdminWhy": "Why do you want to work with us?",
+  "workWithUsAreaAdminWhyRequired": "Say why you are applying.",
+  "workWithUsAreaAdminTermsAccept": "I accept the role terms",
+  "workWithUsAreaAdminTermsRequired": "Accept the terms first.",
+  "workWithUsAreaAdminTermsClosed": "Applications for the area-admin role are not open right now. Try again soon.",
+  "workWithUsAreaAdminRegionRequired": "Choose the area first.",
+  "workWithUsAreaAdminAlready": "You are already an area admin.",
   "workWithUsRejectedReason": "Reason: {reason}",
   "@workWithUsRejectedReason": {
     "placeholders": {
@@ -5666,6 +5710,8 @@
   "@supplyReceiptsRangeFailed": {"description": "The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'."},
   "supplyReceiptsRefreshFailed": "The last refresh failed. What you see is the last successful read.",
   "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
+  "supplyReceiptsAmountUnspecified": "Not specified",
+  "@supplyReceiptsAmountUnspecified": {"description": "Shown when a receipt amount or a non-empty receipt total is not available from the server."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},

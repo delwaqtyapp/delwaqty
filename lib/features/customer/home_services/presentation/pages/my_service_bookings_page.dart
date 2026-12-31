@@ -3,6 +3,9 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:delwaqty/features/_shared/auth/domain/auth_state.dart';
+import 'package:delwaqty/features/_shared/auth/presentation/auth_provider.dart';
 import 'package:delwaqty/core/theme/app_colors.dart';
 import 'package:delwaqty/core/theme/app_spacing.dart';
 import 'package:delwaqty/features/customer/home_services/domain/entities/service_booking.dart';
@@ -14,6 +17,7 @@ import 'package:delwaqty/shared/widgets/animated_fade_in.dart';
 import 'package:delwaqty/shared/widgets/app_loader.dart';
 import 'package:delwaqty/shared/widgets/glass_card.dart';
 import 'package:delwaqty/shared/widgets/premium_empty_state.dart';
+import 'package:delwaqty/shared/widgets/app_empty_state.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/rating_stars.dart';
@@ -109,6 +113,22 @@ class MyServiceBookingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    if (ref.watch(authStateProvider) is! AuthAuthenticated) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l10n.myBookings)),
+        body: Center(
+          child: AppEmptyState(
+            art: GenieKind.loginRequired,
+            icon: Icons.event_busy_outlined,
+            title: l10n.login,
+            message: l10n.loginToViewServiceBookings,
+            actionLabel: l10n.login,
+            onAction: () => context.push('/login'),
+          ),
+        ),
+      );
+    }
+
     final bookingsAsync = ref.watch(myServiceBookingsProvider);
     // One query for every review this user wrote, so each completed booking
     // shows the rating it already has instead of a fresh one per card.

@@ -161,6 +161,7 @@ class SummaryCard extends StatelessWidget {
           ].reduce((a, b) => a > b ? a : b);
 
     return Card(
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
       color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -281,6 +282,7 @@ class _MyReviewCard extends ConsumerWidget {
     );
 
     return Card(
+      // Card defaults to 1dp and surface tint; its fill and hairline carry the edge.
       elevation: 0,
       color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.3),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),

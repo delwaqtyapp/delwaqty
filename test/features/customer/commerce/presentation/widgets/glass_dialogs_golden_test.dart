@@ -19,6 +19,7 @@ import 'package:delwaqty/features/customer/commerce/presentation/pages/order_tra
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cancel_order_button.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/cart_conflict_guard.dart';
 import 'package:delwaqty/features/customer/commerce/presentation/widgets/refund_request_section.dart';
+import 'package:delwaqty/features/provider/merchant/data/direct_payments_api.dart';
 import 'package:delwaqty/features/customer/delivery/presentation/providers/delivery_providers.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/glass_dialog.dart';
@@ -181,6 +182,23 @@ void main() {
     }
   }
 
+  /// A loaded transfer context for the frames below.
+  ///
+  /// These two goldens pump the whole OrderTrackingPage, and that page embeds
+  /// OrderTransferFlow. Without this override the flow's context read fails (no
+  /// Supabase in a golden) and the frame ends up measuring that section's error
+  /// styling as much as the dialog: a change to the failure block moved 70% of
+  /// these pixels. A loaded context renders the legacy payments card, so the
+  /// frame is about the dialog again.
+  DirectPaymentsApi _loadedTransferContext() => DirectPaymentsApi(
+    userId: () => 'u1',
+    call: (name, params) async => {
+      'ok': true,
+      'direct': false,
+      'methods': <Map<String, dynamic>>[],
+    },
+  );
+
   final variants = <String, ({Locale locale, bool dark})>{
     'ar_light': (locale: const Locale('ar'), dark: false),
     'ar_dark': (locale: const Locale('ar'), dark: true),
@@ -203,6 +221,10 @@ void main() {
       }
       // Finish the dialog entrance animation before the capture.
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_cart_conflict_${e.key}.png'),
@@ -219,6 +241,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_clear_cart_${e.key}.png'),
@@ -237,6 +263,7 @@ void main() {
           ),
           orderDeliveryRideProvider('o1')
               .overrideWith((ref) => Stream.value(null)),
+          directPaymentsApiProvider.overrideWithValue(_loadedTransferContext()),
         ],
       );
       for (var i = 0; i < 8; i++) {
@@ -251,6 +278,10 @@ void main() {
       await tester.tap(find.byType(CancelOrderButton));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_cancel_order_${e.key}.png'),
@@ -270,6 +301,7 @@ void main() {
           orderDeliveryRideProvider('o1')
               .overrideWith((ref) => Stream.value(null)),
           refundRequestForOrderProvider('o1').overrideWith((ref) async => null),
+          directPaymentsApiProvider.overrideWithValue(_loadedTransferContext()),
         ],
       );
       for (var i = 0; i < 8; i++) {
@@ -282,6 +314,10 @@ void main() {
       await tester.tap(find.byType(RefundRequestSection));
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_refund_${e.key}.png'),
@@ -324,6 +360,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_avatar_picker_${e.key}.png'),
@@ -352,6 +392,10 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
+      expectEveryGlyphHasALoadedFont(
+        tester,
+        loadedFamilies: const {'Cairo', 'MaterialIcons'},
+      );
       await expectLater(
         find.byKey(const ValueKey('capture')),
         matchesGoldenFile('goldens/glass_review_info_${e.key}.png'),

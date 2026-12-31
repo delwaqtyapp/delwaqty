@@ -472,7 +472,9 @@ String _formatSubmitted(String? iso) {
 String workRequestSubtitle(AppLocalizations l10n, Map<String, dynamic> r) {
   final type = workRequestTypeLabel(l10n, r['account_type']?.toString() ?? '');
   final service = r['service']?.toString() ?? '';
-  if (service.isEmpty) return type;
+  // 'area_admin' is the service the database writes for the role, not a service
+  // the applicant chose: the row's meaning is its region.
+  if (service.isEmpty || service == 'area_admin') return type;
   return '$type · ${workServiceLabel(l10n, service)}';
 }
 
@@ -488,6 +490,18 @@ class _WorkRequestCard extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final r = request;
     final status = r['status']?.toString() ?? 'pending';
+    // The cancelled pill inks its label with the colour it also tints at 12%,
+    // and cs.outline on that tint measures 3.69:1 in light and 3.85:1 in dark -
+    // both under the 4.5 line for text. The tint stays as it is; the ink moves
+    // to a token that is strong enough on it. textMutedStrong is the token that
+    // exists for text on a light tinted chip (6.25:1 there), and its own note
+    // says dark mode follows onSurfaceVariant instead (7.15:1 there), which is
+    // what this does rather than inking dark text with a light-mode token.
+    final statusTextColor = status != 'cancelled'
+        ? workRequestStatusColor(cs, status)
+        : cs.brightness == Brightness.light
+        ? AppColors.textMutedStrong
+        : cs.onSurfaceVariant;
     return PremiumCard(
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.lg),
@@ -523,7 +537,7 @@ class _WorkRequestCard extends StatelessWidget {
                   child: Text(
                     workRequestStatusLabel(l10n, status),
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: workRequestStatusColor(cs, status),
+                      color: statusTextColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -866,12 +880,18 @@ class _WorkRequestDetailSheetState
             _field(l10n.workRequestFieldFullName, r['full_name']?.toString()),
             _field(l10n.email, r['email']?.toString(), ltr: true),
             _field(l10n.phone, phone, ltr: true),
-            _field(
-              l10n.workRequestFieldService,
-              (r['service']?.toString() ?? '').isEmpty
-                  ? null
-                  : workServiceLabel(l10n, r['service'].toString()),
-            ),
+            if (r['account_type']?.toString() != 'area_admin')
+              _field(
+                l10n.workRequestFieldService,
+                (r['service']?.toString() ?? '').isEmpty
+                    ? null
+                    : workServiceLabel(l10n, r['service'].toString()),
+              ),
+            // The applicant's own words: the owner asked that they state why
+            // they want to work with us, and the office reads it here before
+            // calling them.
+            if ((r['why_text']?.toString() ?? '').isNotEmpty)
+              _field(l10n.workRequestFieldWhy, r['why_text']?.toString()),
             _field(
               l10n.workRequestSubmittedAt,
               _formatSubmitted(r['created_at']?.toString()),

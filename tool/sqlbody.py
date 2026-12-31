@@ -1441,13 +1441,63 @@ def _apply_stages(body: str, pairs: Iterable[Pair]) -> Tuple[List[Stage], str]:
     return stages, current
 
 
-def _function_named_by(do_block: str) -> Optional[str]:
-    """The function a DO block operates on, from its to_regprocedure/regprocedure argument."""
-    for region in lex(do_block):
-        if region.kind != STRING:
+def _function_literals(do_block: str) -> List[str]:
+    """Every literal in the block that NAMES a function for the database.
+
+    Two contexts count, and only two: the argument of to_regprocedure(...) / to_regproc(...),
+    and a literal cast to ::regprocedure. Everything else - an anchor in a replace() pair, a
+    message, a value assigned to v_old - mentions a function without naming one for the
+    catalog, and reading those as targets invented an install of `round` in 1423 from the
+    anchor 'round(v_shelf + v_store)::int'.
+    """
+    toks = tokens(do_block)
+    out: List[str] = []
+    for index, token in enumerate(toks):
+        if token.kind != STRING_TOKEN:
             continue
-        value = unquote_string(region.text)
-        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", value)
+        if (index >= 2 and toks[index - 1].kind == PUNCT and toks[index - 1].value == "("
+                and toks[index - 2].kind == WORD
+                and toks[index - 2].value.lower() in ("to_regprocedure", "to_regproc")):
+            out.append(token.value)
+        elif (index + 2 < len(toks)
+                and toks[index + 1].kind == PUNCT and toks[index + 1].value == "::"
+                and toks[index + 2].kind == WORD
+                and toks[index + 2].value.lower() == "regprocedure"):
+            out.append(token.value)
+    return out
+
+
+def _function_named_by(do_block: str) -> Optional[str]:
+    """The function a DO block operates on, from a literal that NAMES one.
+
+    Only a literal the database resolves to a function counts: the argument of
+    to_regprocedure(...) / to_regproc(...), or a literal cast to ::regprocedure. A string that
+    merely contains a call - the anchor of a replace() pair, a value assigned to v_old, a
+    message - mentions a function, it does not install one.
+
+    Before this rule, the first such string in the block won: 1423's block for
+    products_stock_accounting carries the anchor 'round(v_shelf + v_store)::int' before its
+    to_regprocedure call, and the sweep reported an install of a function named `round`. The
+    install that block really performs was reported as well, which is why the count looked
+    plausible: one real, one invented.
+    """
+    toks = tokens(do_block)
+    for index, token in enumerate(toks):
+        if token.kind != STRING_TOKEN:
+            continue
+        named = False
+        if (index >= 2 and toks[index - 1].kind == PUNCT and toks[index - 1].value == "("
+                and toks[index - 2].kind == WORD
+                and toks[index - 2].value.lower() in ("to_regprocedure", "to_regproc")):
+            named = True
+        if (not named and index + 2 < len(toks)
+                and toks[index + 1].kind == PUNCT and toks[index + 1].value == "::"
+                and toks[index + 2].kind == WORD
+                and toks[index + 2].value.lower() == "regprocedure"):
+            named = True
+        if not named:
+            continue
+        match = re.match(r"\s*(?:public\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\(", token.value)
         if match:
             return match.group(1).lower()
     return None
@@ -1926,13 +1976,86 @@ def _signature_spans(block: str) -> List[Tuple[int, int]]:
                 spans.append(held[0])
 
     # `'public.f(uuid)'::regprocedure`: the literal is blanked in `masked`, so the cast is found
-    # there and the string it applies to is taken from the original text just before it.
+    # there and the string it applies to is taken from the original text just before it. A cast on
+    # a parenthesised expression takes the whole expression: `('public.wallet_' || 'adjust(...)')`
+    # is one name built from two literals, and the span has to hold both for the split to be seen.
     for match in re.finditer(r"::\s*regprocedure\b", masked, re.I):
+        operand = _operand_start(masked, match.start())
         before = [span for span in strings if span[1] <= match.start()]
         if before:
             start, end = before[-1]
-            spans.append((start, match.end()))
+            spans.append((min(start, operand), match.end()))
     return spans
+
+
+_WORD = re.compile(r"[A-Za-z0-9_$]")
+
+
+def _operand_start(masked: str, at: int) -> int:
+    """The opening paren of the parenthesised expression immediately before `at`, or `at`.
+
+    A cast on `(...)` applies to the whole expression, and the expression is where a name can be
+    built from more than one literal.
+    """
+    k = at - 1
+    while k >= 0 and masked[k] in " \t\r\n":
+        k -= 1
+    if k < 0 or masked[k] != ")":
+        return at
+    depth = 0
+    j = k
+    while j >= 0:
+        if masked[j] == ")":
+            depth += 1
+        elif masked[j] == "(":
+            depth -= 1
+            if depth == 0:
+                return j
+        j -= 1
+    return at
+
+
+def _identifier_split(block: str, literals, index: int, span_start: int, span_end: int):
+    """Why this signature literal's name is split across a ||, or None when it is not.
+
+    `('public.wallet_' || 'adjust(uuid,numeric,text)')::regprocedure` credits `adjust`: the
+    nearest literal before the cast reads as a bare name, and the identifier it belongs to is
+    `wallet_adjust`. The split is the defect, not the concatenation - `('public.' || 'f(uuid)')`
+    splits at the dot and the second literal really is the signature - so the test is whether the
+    split falls inside an identifier: the literal continues the word the literal before it
+    started, or it ends mid-word with more of the name built beside it.
+
+    ONLY A NEIGHBOUR INSIDE THE SAME NAME EXPRESSION COUNTS. The first version took the nearest
+    literal anywhere before it, and that refuses correct code: in 649 the literal before the
+    signature is a RAISE message ending "...reconcile drift before patching", in 690 it is an md5
+    constant, in 851 a drift message ending "...in the core" - and in each of them the || that
+    appears between that literal and the signature belongs to another statement entirely. The
+    signature literal itself is right. What trips the test is any earlier literal that happens to
+    end in a word character, a || somewhere later in the block, and a signature that starts with
+    one. Measured at this head by scanning all 563 migrations: unqualified, the neighbour test
+    refuses exactly eleven files - 649, 690, 691, 692, 693, 744, 851, 1285, 1338, 1366, 1390; with
+    the span condition, none. A name is built inside one expression, so the neighbour has to be
+    inside the same span.
+    """
+    region = literals[index]
+    try:
+        value = unquote_string(region.text)
+    except Exception:
+        return None
+    if not value:
+        return None
+    if index:
+        previous = literals[index - 1]
+        if previous.start >= span_start and "||" in block[previous.end:region.start]:
+            try:
+                before = unquote_string(previous.text)
+            except Exception:
+                before = ""
+            if before and _WORD.match(before[-1]) and _WORD.match(value[0]):
+                return "`%s` continues the identifier `%s` starts" % (value, before)
+    if _WORD.match(value[-1]) and "||" in block[region.end:span_end]:
+        return ("`%s` ends mid-identifier and the rest of the name is built beside it" % value)
+    return None
 
 
 def do_block_targets(block: str) -> Tuple[str, ...]:
@@ -1968,18 +2091,32 @@ def do_block_targets(block: str) -> Tuple[str, ...]:
     # A signature is credited where the code asks for a function, not where the text happens
     # to spell one. The reader sees the literal's region, so the test is positional.
     spans = _signature_spans(block)
-    for region in lex(block):
-        if region.kind != STRING:
-            continue
-        if not any(start <= region.start and region.end <= end for start, end in spans):
+    literals = [region for region in lex(block) if region.kind == STRING]
+    for index, region in enumerate(literals):
+        enclosing = [(start, end) for start, end in spans
+                     if start <= region.start and region.end <= end]
+        if not enclosing:
             continue
         try:
             value = unquote_string(region.text)
         except Exception:
             continue
         match = _SIGNATURE.match(value)
-        if match:
-            names.add(match.group(1).lower())
+        if not match:
+            continue
+        # A SIGNATURE BUILT WITH || IS NOT THE LITERAL BESIDE IT. Crediting the nearest literal
+        # here names a function the block does not touch, and a wrong credit is the one direction
+        # a rule whose contract is to refuse when it cannot tell must never take: an uncredited
+        # install lands on the blind list and is read, a wrongly credited one looks covered.
+        split = _identifier_split(block, literals, index,
+                                  min(start for start, _ in enclosing),
+                                  max(end for _, end in enclosing))
+        if split:
+            raise SqlBodyError(
+                "a signature in this block is built by concatenating literals and the split falls "
+                "inside the identifier (%s), so the function it installs cannot be read; crediting "
+                "the nearest literal would credit a function this block does not touch" % split)
+        names.add(match.group(1).lower())
 
     for match in _CREATE_FN.finditer(block):
         names.add(match.group(1).lower())

@@ -642,7 +642,11 @@ class AdminRepository implements admin.AdminRepository {
           'p_category': product['category'],
           'p_image_url': product['image_url'],
           'p_is_available': product['is_available'] ?? true,
-          'p_stock_quantity': product['stock_quantity'] ?? 0,
+          // Null means nobody counted this product. admin_upsert_product keeps the count it
+          // already holds when an edit names none, so sending 0 here would empty the shelf on
+          // every edit that does not touch the field. On a create the function still opens the
+          // product at zero (it cannot express untracked yet); that half is its own change.
+          'p_stock_quantity': product['stock_quantity'],
         },
       );
       return (response as Map<String, dynamic>)['success'] == true;

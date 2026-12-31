@@ -155,6 +155,34 @@ check_atomic_money_sites() {
   fi
 }
 
+# --- narrow-screen essential-text regression tests ---
+# Keep the reviewed 320dp text-visibility cases in the test suite. The widget
+# tests assert real layout bounds and goldens at 1x/2x; this guard prevents the
+# named contracts from disappearing silently during later refactors.
+NARROW_TEXT_TESTS=(
+  'test/features/profile/presentation/pages/profile_page_test.dart:keeps the phone above the wallet card'
+  'test/features/settings/presentation/pages/privacy/fingerprint_login_page_test.dart:keeps the fingerprint app-bar title whole'
+  'test/ui/narrow_arabic_layout_test.dart:ServiceBookingPage essential field hints'
+  'test/features/text_scale/text_scale_layouts_test.dart:map picker at 2.0: acquiring state'
+  'test/features/text_scale/text_scale_layouts_test.dart:map picker at 2.0: resolved state'
+  'test/features/text_scale/text_scale_layouts_test.dart:_expectMapPickerScrollCue'
+)
+
+check_narrow_text_regression_tests() {
+  local total=0 entry path marker
+  for entry in "${NARROW_TEXT_TESTS[@]}"; do
+    path="${entry%%:*}"
+    marker="${entry#*:}"
+    if [ ! -f "$path" ] || ! grep -Fq -- "$marker" "$path"; then
+      echo "design_guard FAIL: missing narrow-text regression contract '$marker' in $path" >&2
+      fail=1
+    else
+      total=$((total + 1))
+    fi
+  done
+  echo "design_guard: narrow-text regression contracts present at $total/${#NARROW_TEXT_TESTS[@]}"
+}
+
 # --- check mode ---
 if [ ! -f "$BASELINE_FILE" ]; then
   echo "design_guard: no baseline at $BASELINE_FILE; run: bash tool/design_guard.sh --force" >&2
@@ -197,6 +225,7 @@ check raw_colors   "$current_raw_colors"   "$raw_colors"
 check raw_radius   "$current_raw_radius"   "$raw_radius"
 check raw_fontsize "$current_raw_fontsize" "$raw_fontsize"
 check_atomic_money_sites
+check_narrow_text_regression_tests
 
 if [ "$fail" -eq 1 ]; then
   echo >&2

@@ -27,8 +27,7 @@ class AppEmptyState extends StatefulWidget {
   final VoidCallback? onAction;
   final Color? illustrationColor;
 
-  /// Opt-in: the delivery genie drawn in the 120dp slot (transparent, no
-  /// disc). Null keeps the icon disc.
+  /// Opt-in: a 120dp delivery-genie illustration. Null uses the 64dp icon disc.
   final GenieKind? art;
 
   @override
@@ -72,6 +71,8 @@ class _AppEmptyStateState extends State<AppEmptyState>
     // pushed off-screen or covered.
     return LayoutBuilder(
       builder: (context, constraints) {
+        final artSize = widget.art == null ? AppSpacing.d64 : 120.0;
+        final iconSize = widget.art == null ? AppSpacing.d32 : 56.0;
         final content = Padding(
           padding: const EdgeInsets.all(AppSpacing.xxl),
           child: Column(
@@ -87,8 +88,8 @@ class _AppEmptyStateState extends State<AppEmptyState>
                 },
                 child: widget.art == null
                     ? Container(
-                        width: 120,
-                        height: 120,
+                        width: artSize,
+                        height: artSize,
                         decoration: BoxDecoration(
                           gradient: LinearGradient(
                             begin: AlignmentDirectional.topStart,
@@ -104,9 +105,13 @@ class _AppEmptyStateState extends State<AppEmptyState>
                             width: 2,
                           ),
                         ),
-                        child: Icon(widget.icon, size: 56, color: iconColor),
+                        child: Icon(
+                          widget.icon,
+                          size: iconSize,
+                          color: iconColor,
+                        ),
                       )
-                    : GenieArt(kind: widget.art!, size: 120),
+                    : GenieArt(kind: widget.art!, size: artSize),
               ),
               const SizedBox(height: AppSpacing.xl),
               Text(

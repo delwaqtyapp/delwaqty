@@ -653,15 +653,6 @@ class _AdminBottomNavBar extends StatelessWidget {
           border: Border.all(
             color: scheme.outlineVariant.withValues(alpha: 0.5),
           ),
-          boxShadow: [
-            BoxShadow(
-              color: isDark
-                  ? AppColors.shadowFloat.withValues(alpha: 0.45)
-                  : AppColors.shadowBrand.withValues(alpha: 0.3),
-              blurRadius: 22,
-              offset: const Offset(0, 8),
-            ),
-          ],
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -789,13 +780,6 @@ class _AdminSidebar extends ConsumerWidget {
           colors: [sth.cardGradientTop, sth.cardGradientBottom],
         ),
         border: BorderDirectional(end: BorderSide(color: sth.dividerColor)),
-        boxShadow: [
-          BoxShadow(
-            color: sth.cardShadowColor,
-            blurRadius: 20,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -855,13 +839,7 @@ class _AdminMasthead extends StatelessWidget {
           ],
         ),
         borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.shadowFloat.withValues(alpha: 0.5),
-            blurRadius: 18,
-            offset: const Offset(0, 8),
-          ),
-        ],
+        border: Border.all(color: Colors.white.withValues(alpha: 0.32)),
       ),
       child: Row(
         children: [
@@ -1007,15 +985,8 @@ class _PremiumNavTileState extends State<_PremiumNavTile> {
                           ],
                         )
                       : null),
-            boxShadow: isActive
-                ? [
-                    BoxShadow(
-                      color: sth.selectedIndicatorColor.withValues(alpha: 0.32),
-                      blurRadius: 14,
-                      spreadRadius: -2,
-                      offset: const Offset(0, 5),
-                    ),
-                  ]
+            border: isActive
+                ? Border.all(color: Colors.white.withValues(alpha: 0.32))
                 : null,
           ),
           child: Row(

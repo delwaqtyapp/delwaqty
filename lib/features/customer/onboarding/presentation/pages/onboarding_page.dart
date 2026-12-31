@@ -187,6 +187,7 @@ class _OnboardingPageState extends ConsumerState<OnboardingPage>
                 shape: const RoundedRectangleBorder(
                   borderRadius: AppSpacing.borderRadiusLg,
                 ),
+                // ElevatedButton defaults to 1dp and surface tint; fill and outline carry emphasis.
                 elevation: 0,
               ),
               child: Text(

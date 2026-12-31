@@ -450,6 +450,15 @@ Before deleting ANY code, module, service, engine, utility, or abstraction:
 - Follow `analysis_options.yaml` rules
 - No `// ignore:` comments without justification
 
+### pgTAP assertions go at top level, never inside a DO block
+
+A pgTAP assertion made inside a PL/pgSQL `DO` block **may** record nothing and print nothing while the file still reports success. On pgTAP 1.3.3 a DO-wrapped `ok()` or `is()` can leave no results table behind, `finish()` then returns zero rows, and nothing in the output says a single assertion was skipped - so the file is green and has tested nothing.
+
+**On pgTAP 1.3.3 a DO-wrapped assertion has been observed both recording and recording nothing across files in this suite. The conditions under which either happens are not understood, and this rule does not claim they are.** A rule that depends on behaviour nobody can predict is not a rule, so treat the placement as the rule and the behaviour as the reason.
+
+Measure inside the block if you need to: walk the tables, count, collect the failures into a temp table. Then assert outside it, with top-level `SELECT is(...)` statements, which is how most files that declare a plan already do it. A runner that compares `finish()`'s count to the declared plan will refuse the DO-wrapped file; a runner that greps `ok` lines will score a working DO-wrapped file as zero, because pgTAP prints no per-line output for an assertion that records.
+
+
 ## 14. Commit Message Format
 
 ```

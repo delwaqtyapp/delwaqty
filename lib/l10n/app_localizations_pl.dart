@@ -231,7 +231,7 @@ class AppLocalizationsPl extends AppLocalizations {
   String get appName => 'Delwaqty';
 
   @override
-  String get share => 'Udział';
+  String get share => 'Udostępnij';
 
   @override
   String get appNameAr => 'دلوقتي';

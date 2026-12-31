@@ -22,8 +22,19 @@ What can honestly be counted, and where each number comes from:
     source=file. It is deliberately not dressed up as an observation. What makes
     those asserts hold is the run being green under ON_ERROR_STOP, not this number.
 
-  * A file with neither is mode=none, reported as such rather than as zero, because
-    zero would read as "ran and checked nothing".
+  * A file whose checks are `raise exception` prints nothing at all when they hold,
+    for the same reason an assert does, so it is counted the same way and from the
+    same place: the number of raise exception|notice|warning|info statements in the
+    file, reported as mode=raise with source=file. Without this mode those files
+    landed in mode=none, and in this tree that is most of them - 226 of 441 in the
+    run bucket - which made "none" mean the house style rather than "checked
+    nothing". What makes those raises hold is the run being green under
+    ON_ERROR_STOP, not this number, and the line says source=file so it is not
+    dressed up as an observation.
+
+  * A file with neither a plan, nor assert statements, nor raises is mode=none,
+    reported as such rather than as zero, because zero would read as "ran and
+    checked nothing". After the raise mode exists, none means none.
 
 Usage:
   count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
@@ -39,6 +50,8 @@ PLAN = re.compile(r"^\s*1\.\.(\d+)\s*$")
 OK = re.compile(r"^\s*ok\s+(\d+)\b")
 NOT_OK = re.compile(r"^\s*not ok\s+(\d+)\b")
 ASSERT = re.compile(r"^\s*assert\b", re.IGNORECASE)
+RAISE = re.compile(r"\braise\s+(exception|notice|warning|info)\b", re.IGNORECASE)
+STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
 
 
 def read_text(path):
@@ -77,6 +90,24 @@ def assert_count(source):
     return n
 
 
+def raise_count(source):
+    """How many raise statements the file holds. Comments are not statements.
+
+    Counted from the file for the same reason assert is: a raise that holds prints
+    nothing, so the run has no count to give. The doctrine in 1001 says raise rather
+    than assert, so this is the shape most of the tree is written in.
+    """
+    n = 0
+    for line in source.splitlines():
+        stripped = line.split("--", 1)[0]
+        # A raise can follow `then` on the same line, so it is not anchored to the start;
+        # string literals are blanked first because the mandated message is
+        # `raise exception 'ASSERT FAILED: ...'` and prose inside a message is not a statement.
+        if RAISE.search(STRING_LITERAL.sub("''", stripped)):
+            n += 1
+    return n
+
+
 def classify(test_file, output_file):
     output = read_text(output_file) if output_file else None
     source = read_text(test_file)
@@ -97,6 +128,9 @@ def classify(test_file, output_file):
         n = assert_count(source)
         if n:
             return {"mode": "assert", "asserts": n}
+        n = raise_count(source)
+        if n:
+            return {"mode": "raise", "raises": n}
 
     return {"mode": "none"}
 
@@ -110,6 +144,8 @@ def format_line(test_file, c):
         )
     if c["mode"] == "assert":
         return "COUNT %s mode=assert asserts=%d source=file" % (test_file, c["asserts"])
+    if c["mode"] == "raise":
+        return "COUNT %s mode=raise raises=%d source=file" % (test_file, c["raises"])
     return "COUNT %s mode=none assertions=0 note=verdict-is-exit-code" % test_file
 
 
@@ -119,6 +155,8 @@ def record_row(test_file, c):
         return "\t".join(["tap", test_file, plan, str(c["ok"]), str(c["not_ok"])])
     if c["mode"] == "assert":
         return "\t".join(["assert", test_file, "", str(c["asserts"]), ""])
+    if c["mode"] == "raise":
+        return "\t".join(["raise", test_file, "", str(c["raises"]), ""])
     return "\t".join(["none", test_file, "", "", ""])
 
 
@@ -128,6 +166,7 @@ def summarize(path):
         return "assertions: no per-file counts were recorded"
     tap_files = tap_plan = tap_ok = 0
     assert_files = assert_total = none_files = 0
+    raise_files = raise_total = 0
     for row in text.splitlines():
         parts = row.split("\t")
         if len(parts) < 5:
@@ -140,14 +179,18 @@ def summarize(path):
         elif mode == "assert":
             assert_files += 1
             assert_total += int(ok or 0)
+        elif mode == "raise":
+            raise_files += 1
+            raise_total += int(ok or 0)
         else:
             none_files += 1
     return (
         "assertions: %d pgTAP file(s) printed %d ok line(s) against %d planned; "
-        "%d assert-mode file(s) hold %d assert statement(s) (counted from the files, "
-        "not observed at run time); %d file(s) carry no assertion count because their "
-        "verdict is the exit code"
-        % (tap_files, tap_ok, tap_plan, assert_files, assert_total, none_files)
+        "%d assert-mode file(s) hold %d assert statement(s) and %d raise-mode file(s) "
+        "hold %d raise statement(s) (both counted from the files, not observed at run "
+        "time); %d file(s) carry no assertion count because their verdict is the exit code"
+        % (tap_files, tap_ok, tap_plan, assert_files, assert_total,
+           raise_files, raise_total, none_files)
     )
 
 
@@ -189,6 +232,13 @@ def self_test():
         cases.append((format_line("a.sql", classify(assert_src, empty_out)),
                       "COUNT a.sql mode=assert asserts=2 source=file"))
 
+        # a raise-mode file: the house style, silent on success, counted from the file
+        raise_src = write(tmp, "r.sql", "do $$\nbegin\n  if x then raise exception 'ASSERT FAILED: x'; end if;\n"
+                                       "  raise notice 'progress'; -- a notice counts too\n"
+                                       "  -- raise exception 'commented out';\nend $$;\n")
+        cases.append((format_line("r.sql", classify(raise_src, empty_out)),
+                      "COUNT r.sql mode=raise raises=2 source=file"))
+
         # nothing to count is reported as none, never as zero assertions
         plain_src = write(tmp, "p.sql", "begin;\nselect 1;\nrollback;\n")
         plain_out = write(tmp, "p.out", "")
@@ -200,12 +250,13 @@ def self_test():
             record_row("t.sql", classify(tap_src, tap_out)),
             record_row("a.sql", classify(assert_src, empty_out)),
             record_row("p.sql", classify(plain_src, plain_out)),
+            record_row("r.sql", classify(raise_src, empty_out)),
         ]) + "\n")
         got = summarize(tsv)
         want = ("assertions: 1 pgTAP file(s) printed 2 ok line(s) against 2 planned; "
-                "1 assert-mode file(s) hold 2 assert statement(s) (counted from the files, "
-                "not observed at run time); 1 file(s) carry no assertion count because their "
-                "verdict is the exit code")
+                "1 assert-mode file(s) hold 2 assert statement(s) and 1 raise-mode file(s) "
+                "hold 2 raise statement(s) (both counted from the files, not observed at run "
+                "time); 1 file(s) carry no assertion count because their verdict is the exit code")
         cases.append((got, want))
 
     failed = 0

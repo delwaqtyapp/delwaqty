@@ -39,13 +39,14 @@ limits is a check you cannot trust:
   * A file whose plan is computed from the same expression that decides whether the
     assertions run can agree with itself at zero, and no counter outside the file can see
     that. It is a defect in the file's design, not a gap this report can close.
-  * The error rule is a text match and the workflow's is an exit code, and they agree only
-    because of a flag. PSQL_ERROR greps the captured output for "ERROR:", while ci.yml decides
-    a file errored from a non-zero exit. That is sound today because every per-file psql call
-    carries -v ON_ERROR_STOP=1 - the two calls at ci.yml 1616 and 1619 - so an ERROR line
-    always implies a non-zero exit. Drop that flag, or let a suite file set ON_ERROR_STOP off
-    for itself, and the two populations split: this table would say "did not complete" for a
-    file the suite counted as passing, or stay silent about one it counted as an error.
+  * Completion comes from the exit code, not from the output. classify() takes the code psql
+    returned and reports mode=error only when it is non-zero, because that is the fact the job
+    itself acts on. An ERROR line in a run that exited 0 is reported as a note beside the real
+    mode - `(ERROR line, exit 0)` - rather than as a failure, because a suite file is free to
+    turn ON_ERROR_STOP off for one expected refusal: supabase/tests/1243_reapply_is_a_noop_test.sql
+    does exactly that at its line 23 and exits 0. When no exit code is supplied the output is
+    all there is, an ERROR line then means mode=error, and the note says the code was not
+    supplied so the row never claims more than it was given.
 
 Usage:
   count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
@@ -274,14 +275,34 @@ def plan_verdict(source, output):
     return ("ok", declared, recorded)
 
 
-def classify(test_file, output_file):
+def classify(test_file, output_file, exit_code=None):
+    """The mode for one file, with the exit code as the authority on whether it completed.
+
+    Two classifiers for one fact is how a table comes to be wrong: grepping the output for
+    an ERROR line and reading the exit code agree only while every per-file psql call carries
+    ON_ERROR_STOP=1, and a suite file is free to turn that off for an expected refusal - 1243
+    does exactly that and exits 0. So completion comes from the exit code, which is what the
+    job itself acts on, and an ERROR line in a run that exited 0 is reported as a note beside
+    the real mode rather than replacing it. With no exit code supplied, the output is all
+    there is, and the row says so rather than guessing.
+    """
     output = read_text(output_file) if output_file else None
     source = read_text(test_file)
 
-    if output is not None and PSQL_ERROR.search(output):
-        # A run that died is an error whatever else it printed: a plan line and a prefix of
-        # ok lines do not make a crashed run a short one.
-        return {"mode": "error"}
+    saw_error_line = bool(output is not None and PSQL_ERROR.search(output))
+    note = ""
+    if exit_code is not None:
+        if exit_code != 0:
+            # A run that died is an error whatever else it printed: a plan line and a prefix
+            # of ok lines do not make a crashed run a short one.
+            return {"mode": "error", "note": "exit %d" % exit_code}
+        if saw_error_line:
+            note = "ERROR line, exit 0"
+    elif saw_error_line:
+        # No exit code to go on, so the output is all there is: a run that printed an ERROR
+        # line and whose completion nobody recorded is reported as an error rather than
+        # quietly counted as a silent file.
+        return {"mode": "error", "note": "exit code not supplied"}
 
     if output is not None:
         plan, ok, not_ok = tap_counts(output)
@@ -293,14 +314,15 @@ def classify(test_file, output_file):
                 "ok": ok,
                 "not_ok": not_ok,
                 "mismatch": 1 if (expected != ok + not_ok) else 0,
+                "note": note,
             }
 
     if source is not None:
         n = assert_count(source)
         if n:
-            return {"mode": "assert", "asserts": n}
+            return {"mode": "assert", "asserts": n, "note": note}
 
-    return {"mode": "none"}
+    return {"mode": "none", "note": note}
 
 
 def format_line(test_file, c):
@@ -321,7 +343,9 @@ def record_row(test_file, c, declared=None, verdict=None):
     """The TSV row. The last two fields carry the plan check, so the summary can report the
     denominator instead of leaving it to whoever greps the log."""
     def tail():
-        return ["" if declared is None else str(declared), verdict or ""]
+        # The note is the eighth field: it carries what the mode cannot, such as an ERROR line
+        # in a run that exited 0. Appended last so an older reader of seven fields still works.
+        return ["" if declared is None else str(declared), verdict or "", c.get("note", "")]
     if c["mode"] == "tap":
         plan = "" if c["plan"] is None else str(c["plan"])
         return "\t".join(["tap", test_file, plan, str(c["ok"]), str(c["not_ok"])] + tail())
@@ -348,6 +372,7 @@ def table_rows(path):
         mode, name, plan, ok, not_ok = parts[0], parts[1], parts[2], parts[3], parts[4]
         declared = parts[5] if len(parts) > 5 else ""
         verdict = parts[6] if len(parts) > 6 else ""
+        note = parts[7] if len(parts) > 7 else ""
         if mode == "tap":
             recorded = "%s of %s" % (int(ok or 0) + int(not_ok or 0), plan or "?")
         elif mode == "assert":
@@ -356,8 +381,13 @@ def table_rows(path):
             recorded = "did not complete"
         else:
             recorded = "nothing recorded"
+        if note:
+            recorded = "%s (%s)" % (recorded, note)
+        # A plan verdict only exists where a plan was declared. "unknown" against the other
+        # rows reads as a problem where the answer is "not applicable".
+        verdict_cell = verdict if declared else "-"
         rows.append("| %s | %s | %s | %s | %s |"
-                    % (name, mode, declared or "-", recorded, verdict or "-"))
+                    % (name, mode, declared or "-", recorded, verdict_cell or "-"))
     return rows
 
 
@@ -699,6 +729,33 @@ def self_test():
             missing_table = "raised %s" % type(exc).__name__
         cases.append(("a missing record reads like an empty one rather than raising",
                       missing_table == "No per-file classification was recorded."))
+        # 1243's shape, which is the reason the exit code decides: a file that turns
+        # ON_ERROR_STOP off for one expected refusal prints an ERROR line and exits 0.
+        with tempfile.TemporaryDirectory() as tmp2:
+            src_1243 = Path(tmp2) / "1243.sql"
+            src_1243.write_text("BEGIN;\nSELECT plan(2);\n\\set ON_ERROR_STOP off\n"
+                                "SELECT 1;\n\\set ON_ERROR_STOP on\nROLLBACK;\n", encoding="utf-8")
+            out_1243 = Path(tmp2) / "1243.log"
+            out_1243.write_text("1..2\nok 1\npsql:x:4: ERROR:  refused, as designed\nok 2\n",
+                                encoding="utf-8")
+            cases.append(("an ERROR line in a run that exited 0 is not an error row",
+                          classify(str(src_1243), str(out_1243), 0)["mode"] == "tap"))
+            cases.append(("and the row says so rather than staying silent",
+                          classify(str(src_1243), str(out_1243), 0).get("note") == "ERROR line, exit 0"))
+            cases.append(("a non-zero exit is an error row even with no ERROR line",
+                          classify(str(src_1243), str(out_1243), 2)["mode"] == "error"))
+            cases.append(("with no exit code supplied the output is the only evidence",
+                          classify(str(src_1243), str(out_1243))["mode"] == "error"))
+        tsv_note = Path(tmp) / "note.tsv"
+        tsv_note.write_text(
+            "tap\tsupabase/tests/a_test.sql\t2\t2\t0\t2\tok\tERROR line, exit 0\n"
+            "assert\tsupabase/tests/b_test.sql\t\t5\t\t\t\n", encoding="utf-8")
+        note_table = format_table(str(tsv_note))
+        cases.append(("the note is rendered beside what was recorded",
+                      "2 of 2 (ERROR line, exit 0)" in note_table))
+        cases.append(("a plan verdict is not claimed where no plan was declared",
+                      "| supabase/tests/b_test.sql | assert | - | 5 assert(s) counted from the file | - |"
+                      in note_table))
     if failed:
         print("self-test: %d of %d case(s) failed" % (failed, len(cases)))
         return 1
@@ -713,6 +770,8 @@ def main():
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
     ap.add_argument("--table", default=None, help="print the per-file classification as a markdown table")
+    ap.add_argument("--exit-code", dest="exit_code", type=int, default=None,
+                    help="the exit code psql returned for this file; the authority on whether it completed")
     ap.add_argument("--write-baseline", dest="write_baseline", default=None)
     ap.add_argument("--check-baseline", dest="check_baseline", default=None)
     ap.add_argument("--root", default=".", help="repository root, for the baseline modes")
@@ -743,7 +802,7 @@ def main():
     if not args.test_file:
         ap.error("a test file is required unless --summarize or --self-test is used")
 
-    c = classify(args.test_file, args.output)
+    c = classify(args.test_file, args.output, args.exit_code)
     print(format_line(args.test_file, c))
     # Report only. The verdict is printed and the exit code is unchanged: making this a gate
     # is a separate one-line change, taken after one real chain has been read, because a

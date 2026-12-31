@@ -1668,7 +1668,12 @@ jobs:
             # file's assert statements, not a claim that they executed. The tool's
             # --self-test runs in the same step, so a broken counter is a red here and
             # not a quiet zero in the log.
-            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
+            # --exit-code is what makes the table's mode trustworthy: completion is read
+            # from the code psql returned, the same fact this step acts on, rather than
+            # guessed from an ERROR line in the output. A file that turns ON_ERROR_STOP off
+            # for one expected refusal exits 0 with an ERROR line in its output, and it is
+            # reported as its real mode with that noted beside it, not as an error.
+            python3 tool/count_test_assertions.py --output "$out" --exit-code "$rc" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The

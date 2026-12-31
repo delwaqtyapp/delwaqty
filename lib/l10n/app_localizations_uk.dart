@@ -1091,8 +1091,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noResults => 'Немає результатів';
 
   @override
-  String get errorLoading =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+  String get errorLoading => 'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get nearbyEmptyHint =>
@@ -3272,7 +3271,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get improvingAccuracy => 'Покращення точності розташування...';
 
   @override
-  String get retryLocation => 'птиця';
+  String get retryLocation => 'Повторити';
 
   @override
   String get retryNow => 'Віджети зараз';
@@ -3892,7 +3891,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get somethingWentWrong =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get locationPermissionRequired => 'Дозвіл на локацію обов\'язково';
@@ -5036,7 +5035,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get verificationDecisionFailed =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get idCard => 'Національне посвідчення';
@@ -6145,7 +6144,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get nameLabel => 'Ім\'я';
 
   @override
-  String get retryLabel => 'птиця';
+  String get retryLabel => 'Повторити';
 
   @override
   String failedToIssueSanction(Object error) {
@@ -9129,7 +9128,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get appInvitationDownloadFailed =>
-      'Не вдалося запустити. Перевірити підключення та встановлення дозволу, потім птиця.';
+      'Не вдалося запустити завантаження. Перевірте з’єднання та дозвіл на встановлення, потім повторіть.';
 
   @override
   String get appInvitationsFooter =>
@@ -9239,7 +9238,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get cashCollectionStateError =>
-      'Чи не завантажувати стан збору. Перевірити з\'єднання і птицю.';
+      'Не вдалося завантажити стан збору. Перевірте з’єднання та повторіть.';
 
   @override
   String get driverReviewHint => 'Напишіть відгук кур\'єра (необов\'язково)';
@@ -11645,7 +11644,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get podViewPhoto => 'Перегляд доставки фото';
 
   @override
-  String get podReadError => 'Дозволити доставку не можна. птиця.';
+  String get podReadError => 'Підтвердження доставки недоступне. Повторіть.';
 
   @override
   String get podPhotoError =>
@@ -12913,7 +12912,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insSomethingWentWrongTryAgain =>
-      'Хтось пішов неправильно. Спробуйте ще раз.';
+      'Щось пішло не так. Спробуйте ще раз.';
 
   @override
   String get insCaptain => 'Кур\'єр';
@@ -13704,7 +13703,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceExtFailed =>
-      'Хтось пішов неправильно і запит не був здійснений. птиця.';
+      'Щось пішло не так, і запит не виконано. Повторіть.';
 
   @override
   String remittanceDueOverdue(String due) {
@@ -14052,8 +14051,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Тільки власник магазину може подати доказ';
 
   @override
-  String get pharmacyLicenseFailed =>
-      'Хтось пішов неправильно. Спробуйте ще раз';
+  String get pharmacyLicenseFailed => 'Щось пішло не так. Спробуйте ще раз';
 
   @override
   String get pharmacyLicenseAdminTitle => 'Ліцензії фармації';
@@ -14106,7 +14104,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pharmacyLicenseAdminFailed =>
-      'Хтось пішов неправильно. Спробуйте ще раз';
+      'Щось пішло не так. Спробуйте ще раз';
 
   @override
   String get pharmacyLicenseAdminVersionChanged =>
@@ -14341,7 +14339,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mpCodeGenericError =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз';
 
   @override
   String get adminMerchantPenaltiesTitle => 'Merchant тонкий огляд';

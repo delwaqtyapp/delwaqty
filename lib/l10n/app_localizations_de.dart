@@ -4822,7 +4822,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String platformCreditAutoApplied(Object amount) {
-    return 'Sie haben ein Delwaqty-Geschenk von $amount EGP. Es wird automatisch von dieser Reihenfolge abgezogen.';
+    return 'Sie haben ein Delwaqty-Geschenk von $amount EGP. Es wird automatisch von dieser Bestellung abgezogen.';
   }
 
   @override
@@ -6433,7 +6433,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminMgmtList => 'Admin-Verwaltung';
 
   @override
-  String get adminMgmtRefresh => 'Erfrischend';
+  String get adminMgmtRefresh => 'Aktualisieren';
 
   @override
   String get adminMgmtCreate => 'Erstellen von Admin';
@@ -7372,7 +7372,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Dieses Konto ist noch nicht mit einem Händlergeschäft verknüpft.';
 
   @override
-  String get refresh => 'Erfrischend';
+  String get refresh => 'Aktualisieren';
 
   @override
   String get storefront => 'Ladenfront';
@@ -7646,7 +7646,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get errorConflict =>
-      'Etwas hat sich geändert, während du gearbeitet hast. Erfrischen und versuchen Sie es erneut.';
+      'Etwas hat sich geändert, während Sie gearbeitet haben. Aktualisieren Sie und versuchen Sie es erneut.';
 
   @override
   String get errorServerIssue =>
@@ -8632,7 +8632,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get earningsEmptyBody =>
-      'Gehen Sie online und akzeptieren Sie Ihre erste Lieferung, um mit dem Verdienen zu beginnen. Ihr Gleichgewicht, Boni und Auszahlungen werden hier angezeigt.';
+      'Gehen Sie online und nehmen Sie Ihre erste Lieferung an, um zu verdienen. Ihr Guthaben, Ihre Boni und Auszahlungen erscheinen hier.';
 
   @override
   String checkoutOutOfStock(String product) {
@@ -9652,7 +9652,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sie können 2 Bestellungen pro Monat stornieren. Eine dritte Stornierung im selben Monat sperrt Ihr Konto für einige Tage. Wenn dies geschieht, wenden Sie sich an den Support in der App, um die wiederholten Stornierungen zu erklären.';
 
   @override
-  String get cancelOrderKeep => 'Reihenfolge beibehalten';
+  String get cancelOrderKeep => 'Bestellung behalten';
 
   @override
   String get cancelOrderDone => 'Bestellung storniert';
@@ -10858,11 +10858,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminOrderMsgUnauthenticated => 'Bitte melden Sie sich erneut an.';
 
   @override
-  String get adminOrderMsgNotFound => 'Ordnung nicht gefunden.';
+  String get adminOrderMsgNotFound => 'Bestellung nicht gefunden.';
 
   @override
   String get adminOrderMsgForbidden =>
-      'Sie haben keine Erlaubnis, diese Reihenfolge zu ändern.';
+      'Sie dürfen diese Bestellung nicht ändern.';
 
   @override
   String get adminOrderMsgInvalidStatus => 'Dieser Status ist nicht gültig.';
@@ -10877,7 +10877,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get adminOrderMsgInvalidTransition =>
-      'Diese Reihenfolge kann sich noch nicht in diesen Status bewegen.';
+      'Diese Bestellung kann noch nicht in diesen Status wechseln.';
 
   @override
   String get adminOrderMsgDriverRequired =>
@@ -10895,7 +10895,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get adminDeliveryMsgLinkedToOrder =>
-      'Diese Lieferung gehört zu einer Bestellung. Ändern Sie es aus der Reihenfolge.';
+      'Diese Lieferung gehört zu einer Bestellung. Ändern Sie sie über die Bestellung.';
 
   @override
   String get adminDeliveryMsgNotDelivery => 'Das ist keine Lieferung.';
@@ -10928,7 +10928,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Wenn der Kunde bereits bezahlt hat, wird der Betrag an seine Brieftasche zurückgegeben. Stock wird freigegeben. Das kann nicht rückgängig gemacht werden.';
 
   @override
-  String get adminOrderKeepOrder => 'Reihenfolge beibehalten';
+  String get adminOrderKeepOrder => 'Bestellung behalten';
 
   @override
   String adminActiveOrdersBadge(int count) {
@@ -11459,7 +11459,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get directError =>
-      'Diese Aktion konnte nicht abgeschlossen werden. Erfrischen und versuchen Sie es erneut.';
+      'Diese Aktion konnte nicht abgeschlossen werden. Aktualisieren Sie und versuchen Sie es erneut.';
 
   @override
   String get directNotLive =>
@@ -11585,7 +11585,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get directExpired =>
-      'Das Angebot ist abgelaufen oder hat sich geändert. Erfrischen Sie sich, bevor Sie fortfahren.';
+      'Das Angebot ist abgelaufen oder hat sich geändert. Aktualisieren Sie, bevor Sie fortfahren.';
 
   @override
   String get directDecline => 'Rückgangsangebot';
@@ -11598,7 +11598,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get directUnknown =>
-      'Zahlungsstatus nicht verfügbar. Erfrischen Sie sich, bevor Sie handeln.';
+      'Zahlungsstatus nicht verfügbar. Aktualisieren Sie, bevor Sie fortfahren.';
 
   @override
   String get directNoOffers => 'Keine Direktüberweisungsaufträge warten';
@@ -11749,11 +11749,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get podWrongState =>
-      'Diese Lieferung ist nicht mehr in Arbeit. Geh zurück und erfrische dich.';
+      'Diese Lieferung ist nicht mehr in Bearbeitung. Gehen Sie zurück und aktualisieren Sie.';
 
   @override
   String get podNotAssigned =>
-      'Diese Lieferung wird Ihnen nicht zugewiesen. Geh zurück und erfrische dich.';
+      'Diese Lieferung ist Ihnen nicht zugewiesen. Gehen Sie zurück und aktualisieren Sie.';
 
   @override
   String get podDisabledHint =>
@@ -12122,7 +12122,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get walletAccountsUnavailable =>
-      'Zahlungsdetails nicht verfügbar. Ziehen Sie zum Erfrischen.';
+      'Zahlungsdetails nicht verfügbar. Zum Aktualisieren ziehen.';
 
   @override
   String get walletErrKeyStore =>
@@ -12975,7 +12975,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insThereIsNoFreeBalance =>
-      'Es gibt kein freies Gleichgewicht zu begleichen.';
+      'Es gibt kein freies Guthaben zum Ausgleichen.';
 
   @override
   String get insYouAlreadyHaveASettlement =>
@@ -12999,7 +12999,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insThisOrderIsInsideA =>
-      'Diese Reihenfolge befindet sich in einem Batch. Akzeptieren Sie es vom Batch-Bildschirm.';
+      'Diese Bestellung ist in einem Batch. Nehmen Sie sie im Batch-Bildschirm an.';
 
   @override
   String get insNotAMerchant => 'Dieses Konto ist kein Händler.';
@@ -13009,7 +13009,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insTheOrderChangedRefreshThe =>
-      'Die Reihenfolge änderte sich. Erfrischen Sie den Bildschirm.';
+      'Die Bestellung hat sich geändert. Aktualisieren Sie den Bildschirm.';
 
   @override
   String get insSomethingWentWrongTryAgain =>
@@ -13038,7 +13038,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insStoppedBalancesStillOut =>
-      'Die Versicherung wird gestoppt (Gleichgewichte können immer noch durch Abrechnung zurückgezogen werden)';
+      'Die Versicherung ist gestoppt (Guthaben können weiterhin über die Abrechnung ausgezahlt werden)';
 
   @override
   String insCaptainsMoneyEgpMerchantsMoney(String p1, String p2) {
@@ -13196,7 +13196,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insTheTopUpRequestWas =>
-      'Die Top-up-Anfrage wurde gesendet. Nach der Überprüfung geht das Gleichgewicht nach oben.';
+      'Die Aufladeanfrage wurde gesendet. Nach der Prüfung steigt das Guthaben.';
 
   @override
   String get insSettlementRequestTitle => 'Abrechnungsantrag';
@@ -13285,11 +13285,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insBelowMinimumCaptain =>
-      'Ihr Gleichgewicht ist unter dem Minimum. Top-up, um Cash Orders zu nehmen.';
+      'Ihr Guthaben liegt unter dem Mindestbetrag. Laden Sie auf, um Baraufträge anzunehmen.';
 
   @override
   String get insBelowMinimumMerchant =>
-      'Ihr Gleichgewicht ist unter dem Minimum. Top up, um die Versicherung am Laufen zu halten.';
+      'Ihr Guthaben liegt unter dem Mindestbetrag. Laden Sie auf, damit die Versicherung weiterläuft.';
 
   @override
   String get insAfterTheLastSettlementThe =>
@@ -13306,7 +13306,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get insSendTheAmountToOne =>
-      'Senden Sie den Betrag an eines dieser Konten und laden Sie den Transfer-Screenshot hoch. Das Gleichgewicht steigt, nachdem der Besitzer es überprüft hat.';
+      'Senden Sie den Betrag an eines dieser Konten und laden Sie den Überweisungsbeleg hoch. Das Guthaben steigt, sobald der Inhaber ihn geprüft hat.';
 
   @override
   String get insAmountEgp => 'Betrag (EGP)';
@@ -13457,7 +13457,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get pswitchPlatformSwitches => 'Plattformschalter';
 
   @override
-  String get pswitchRefresh => 'Erfrischend';
+  String get pswitchRefresh => 'Aktualisieren';
 
   @override
   String get pswitchCouldNotLoadTheSwitches =>
@@ -13707,7 +13707,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String supplyReceiptsOrderRef(String ref) {
-    return 'Ordnung #$ref';
+    return 'Bestellung #$ref';
   }
 
   @override
@@ -14046,7 +14046,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get merchantPickupTokenOrderMismatch =>
-      'Dieses QR ist für eine andere Bestellung. Öffnen Sie die richtige Reihenfolge und scannen Sie den QR des Kuriers.';
+      'Dieses QR gehört zu einer anderen Bestellung. Öffnen Sie die richtige Bestellung und scannen Sie das QR des Kuriers.';
 
   @override
   String get merchantPickupCaptainMismatch =>
@@ -14437,7 +14437,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String mpOrderLabel(Object order) {
-    return 'Ordnung $order';
+    return 'Bestellung $order';
   }
 
   @override

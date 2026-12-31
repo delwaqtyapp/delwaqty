@@ -95,8 +95,15 @@ void main() {
 Run it:
 
 ```bash
-/tmp/flutter/bin/flutter test --update-goldens test/tmp_the_page_render_test.dart
+TZ=UTC /tmp/flutter/bin/flutter test --update-goldens test/tmp_the_page_render_test.dart
 ```
+
+`TZ=UTC` is not decoration: committed goldens come from the UTC render, and CI
+runs the suite under `TZ=UTC`. A frame regenerated in another zone is written
+straight into the tree and then fails in CI for ever, for a reason no change
+caused. Only the frames that print a relative time are affected - the two in
+the remittance extension golden test - but there is no way to know which of
+those a render touches, so the command is always UTC.
 
 The PNG lands next to the test, at `test/goldens/tmp/…`. Open it, or read it
 back with the file reader, and look at it.

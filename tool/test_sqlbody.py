@@ -1289,6 +1289,35 @@ class DoBlockTargets(unittest.TestCase):
         block = "BEGIN PERFORM 'public.assign_admin_role(uuid)'::regprocedure; END;"
         self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
 
+    def test_a_signature_split_mid_identifier_is_refused(self):
+        # The defect this case exists for: the backward scan took the nearest preceding literal,
+        # so this block credited `adjust` - a function it does not touch - while the name it
+        # installs is wallet_adjust. A credit is the wrong direction, so it refuses.
+        block = ("BEGIN PERFORM (('public.wallet_' || "
+                 "'adjust(uuid,numeric,text)')::regprocedure); END;")
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+    def test_a_to_regprocedure_argument_split_mid_identifier_is_refused(self):
+        block = ("BEGIN PERFORM to_regprocedure(('public.wallet_' || "
+                 "'adjust(uuid,numeric,text)')); END;")
+        with self.assertRaises(sb.SqlBodyError):
+            sb.do_block_targets(block)
+
+    def test_a_schema_split_at_the_dot_is_still_an_install(self):
+        # The narrowing: concatenation alone is not the defect. This split is at the dot, the
+        # second literal is the signature, and refusing it would fire on correct code.
+        block = "BEGIN PERFORM ('public.' || 'assign_admin_role(uuid)')::regprocedure; END;"
+        self.assertEqual(('assign_admin_role',), sb.do_block_targets(block))
+
+    def test_a_schema_concatenated_with_a_variable_credits_nothing(self):
+        # The tree's two live `|| ... ::regprocedure` sites, 431:56 and 435:192, concatenate
+        # 'public.' with a variable. Neither is a split identifier and neither is credited.
+        block = ("DECLARE v_name text := 'assign_admin_role(uuid)'; BEGIN\n"
+                 "  PERFORM ('public.' || v_name)::regprocedure;\n"
+                 "END;")
+        self.assertEqual((), sb.do_block_targets(block))
+
     def test_a_values_list_of_signatures_is_an_install(self):
         block = ("DECLARE r record; BEGIN\n"
                  "  FOR r IN SELECT * FROM (VALUES ('public.f(uuid)', $a$ SELECT 1; $a$),\n"

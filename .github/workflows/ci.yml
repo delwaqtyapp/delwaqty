@@ -699,6 +699,16 @@ jobs:
               $unset_trace git fetch --no-tags origin "$refspec" \
                 || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             fi
+            # THE REF FLOOR. A fetch that did not happen used to be invisible: the step carried on, the
+            # checker reported the rows it could not look at, and it exited 0 on a step that looked
+            # green. Measured 2026-12-28: a depth-1 checkout sees 2 remote branches and a full fetch of
+            # refs/heads sees 2222. Count them and refuse below the floor, so a failed fetch is red.
+            # This is the refs the checkout can see, not the ledger floor the checker prints about.
+            refs=$(git for-each-ref refs/remotes/origin | wc -l)
+            if [ "$refs" -lt 500 ]; then
+              echo "check_ledger: only $refs remote branches are visible after the fetch, where a full fetch of refs/heads sees 2222 and a depth-1 checkout sees 2, so this run cannot see the refs the ledger names. Refusing rather than reporting rows unverifiable."
+              exit 1
+            fi
             python3 tool/check_ledger.py --self-test
             # On failure this step says what it found. The job log needs admin; the step summary and the
             # check-run annotations do not, and a red whose message nobody can read is why three lanes

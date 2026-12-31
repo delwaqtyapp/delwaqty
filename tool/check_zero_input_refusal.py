@@ -130,6 +130,10 @@ TABLE = {
     # "no supabase/functions/ under ...", exit 2.
     'tool/check_staging_edge_functions.py': ['--inventory', '{root}/none.json',
                                               '--root', '{root}'],
+    # Reads tool/*.sh. Pointed at a tree with none of them it refuses rather than reporting a clean
+    # tree: "no tool/*.sh under <root>, so nothing was checked", exit 2. A backtick check that passes
+    # over an empty directory is a check that reports green when it was pointed at the wrong place.
+    'tool/check_echo_backticks.py': ['--root', '{root}'],
 }
 
 TRACEBACK = 'Traceback (most recent call last)'

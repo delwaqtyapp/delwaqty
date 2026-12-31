@@ -1668,7 +1668,12 @@ jobs:
             # file's assert statements, not a claim that they executed. The tool's
             # --self-test runs in the same step, so a broken counter is a red here and
             # not a quiet zero in the log.
-            python3 tool/count_test_assertions.py --output "$out" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
+            # --exit-code is what makes the table's mode trustworthy: completion is read
+            # from the code psql returned, the same fact this step acts on, rather than
+            # guessed from an ERROR line in the output. A file that turns ON_ERROR_STOP off
+            # for one expected refusal exits 0 with an ERROR line in its output, and it is
+            # reported as its real mode with that noted beside it, not as an error.
+            python3 tool/count_test_assertions.py --output "$out" --exit-code "$rc" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
@@ -1699,6 +1704,10 @@ jobs:
               echo "- **ONE FILE, NOT THE FULL SUITE**: $ONLY_TEST_FILE. The counts on this page describe the tree; this run executed that one file."
             fi
             echo "- $(python3 tool/count_test_assertions.py --summarize "$RUNNER_TEMP/assertion_counts.tsv" || true)"
+            echo ""
+            echo "**Per-file classification** - one row per file: the mode it was judged as, the plan it declared, what the run recorded, and the plan verdict where there is one."
+            echo ""
+            python3 tool/count_test_assertions.py --table "$RUNNER_TEMP/assertion_counts.tsv" || true
             echo "- passed: $passed, files with failing assertions: ${#failed[@]}, files with errors: ${#errored[@]}"
             echo "- quarantined and still failing, as recorded: ${#still_failing[@]} of a ceiling of $QUARANTINE_CEILING; quarantined files that now pass: ${#now_passing[@]}"
             if [ "${#failed[@]}" -gt 0 ]; then
@@ -1722,6 +1731,19 @@ jobs:
           if [ "${#failed[@]}" -gt 0 ] || [ "${#errored[@]}" -gt 0 ] || [ "${#now_passing[@]}" -gt 0 ]; then
             exit 1
           fi
+
+      - name: Upload the per-file test classification
+        # always(): a red run is exactly when this table has to be readable, and the step
+        # above exits 1 on any failing file, which would otherwise skip it. The artifact is
+        # the same rows the step summary renders, so the classification can be read from
+        # outside the run without a log download.
+        if: ${{ always() && needs.changes.outputs.db != 'false' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: pgtap-classification
+          path: ${{ runner.temp }}/assertion_counts.tsv
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Assert counts never fall below the baseline
         if: ${{ always() }}

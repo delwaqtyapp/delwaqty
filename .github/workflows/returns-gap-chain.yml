@@ -267,9 +267,12 @@ jobs:
             if [ "$rc" -ne 0 ]; then
               # THE ONE EXPECTED REFUSAL, and it is a statement about THIS ORDER rather than a failure
               # of the file. This job builds a database with the returns block held out and then
-              # applies the block in numeric order onto a database that already runs 1444, because
-              # 1444 is in the tree and is not held. When the block is un-held in production, 1387 is
-              # the file that becomes pending and lands after 1444.
+              # applies the block in numeric order onto a database that already runs 1444. That is
+              # true of the tree that EXERCISES this code - the branch that lands 1444, where 1444 is
+              # in the tree and is not held - and not of the tree this job CHECKS OUT, which is master
+              # and does not carry 1444 yet; so on master the guard cannot fire and this branch of the
+              # code is not reached. When the block is un-held in production, 1387 is the file that
+              # becomes pending and lands after 1444.
               #
               # 1387 refuses that by itself, on master, with no help from this branch: its section 0
               # is a pre-image guard that runs before any mutation and refuses a cashier_create_shop
@@ -290,6 +293,9 @@ jobs:
               # go green having told the wrong story about why 1387 stopped. The object name is the
               # difference. The other seven guards in section 0 are on 1207, 445, 446 and 1366 bodies
               # or carry no body phrase at all, so nothing else collides with the tighter fragment.
+              # A SECOND failure in the same run is not swallowed either: this loop exits on the first
+              # status it cannot account for, so one accepted refusal buys exactly one file and every
+              # later failure reds the step as it does today.
               if [ "$base" = "1387_shop_types_registry.sql" ] && [ "$rc" -eq 3 ] \
                  && printf '%s' "$out" | grep -q 'cashier_create_shop drifted from the 1381 body' \
                  && printf '%s' "$out" | grep -q 'shop_types_registry'; then

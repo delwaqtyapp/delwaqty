@@ -679,8 +679,10 @@ jobs:
           # measured 2026-12-25 on a depth-1 clone, 3 refs and 203 findings before the fetch below, 2157
           # refs and 0 after it. Without the fetch the checker cannot look, and a row it cannot look at is
           # reported as unverifiable: honest, but not the same thing as checked. The fetch is bounded to
-          # branches, uses the token this step already holds when there is one, and a failed fetch falls
-          # through to that honest path rather than failing the step.
+          # branches and uses the token this step already holds when there is one. A failed fetch used to
+          # fall through to that honest path rather than failing the step; it no longer does. The ref floor
+          # below refuses it, because a checker that cannot look is not a green, and "unverifiable" inside
+          # a passing step is exactly the shape this step exists to remove.
           bash tool/ci_step.sh --self-test
           bash tool/ci_step.sh "The migration ledger agrees with the tree" -- bash -c '
             set -e
@@ -703,7 +705,10 @@ jobs:
             # checker reported the rows it could not look at, and it exited 0 on a step that looked
             # green. Measured 2026-12-28: a depth-1 checkout sees 2 remote branches and a full fetch of
             # refs/heads sees 2222. Count them and refuse below the floor, so a failed fetch is red.
-            # This is the refs the checkout can see, not the ledger floor the checker prints about.
+            # This is the refs the checkout can see, not the ledger floor the checker prints about. 500 is a
+            # measurement with room, not a constant: the tree had 2222 branches when it was set and a depth-1
+            # checkout sees 2. If a pruning campaign ever takes the repo under it, every run reddens and the
+            # number is what moves.
             refs=$(git for-each-ref refs/remotes/origin | wc -l)
             if [ "$refs" -lt 500 ]; then
               echo "check_ledger: only $refs remote branches are visible after the fetch, where a full fetch of refs/heads sees 2222 and a depth-1 checkout sees 2, so this run cannot see the refs the ledger names. Refusing rather than reporting rows unverifiable."

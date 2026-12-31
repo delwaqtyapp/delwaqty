@@ -2641,13 +2641,20 @@ mutations() {
   mutate double_judge_run zpub1
   mutate no_rpc_rule n
   mutate no_staleness u
-  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18
+  # rp19-rp22 and rp24-rp26 assert sentences restore_refusal() prints, and restore_refusal() has
+  # one caller - inside revert_refusal(), whose first line is this mutant's short-circuit. So the
+  # mutant does not reach them through the refusal: it removes the container the whole route runs
+  # inside, and every sentence goes with it. They are named here because they red, not because a
+  # manifest rule belongs to no_master_revert - what this line claims is the red set, and a reader
+  # should not take it as holding rp19's subject.
+  mutate no_master_revert u2 u3 u4 u5 rp2 rp2c rp3 rp4 rp5 rp6 rp7 rp8 rp9 rp10 rp11 rp12 rp13 rp14 rp15 rp16 rp17 rp18 rp19 rp20 rp21 rp22 rp24 rp25 rp26
   # no_restore_route switches the route off at its last step, so the reasons rp3-rp13 assert are
-  # still printed and only rp1 - the case that clears - goes red. A mutant that also silenced the
-  # reasons would redden thirteen cases for one rule and prove nothing about the route.
+  # still printed and only the cases that clear go red: rp1, and rp23, which clears on a manifest
+  # that lists more than the refusal names. A mutant that also silenced the reasons would redden
+  # thirteen cases for one rule and prove nothing about the route.
   mutate no_path_quote rp17
   mutate workflow_path_substring rp18
-  mutate no_restore_route rp1
+  mutate no_restore_route rp1 rp23
   # producer_is_approver re-adds the rule the CI team's read caught: a GO whose PRODUCED BY is a real
   # lane clearing the refusal. rp14 is the case that rule breaks. rp15 reddens with it and is named
   # here rather than left to the baseline: with the producer branch back, its PRODUCED BY (ci lane)

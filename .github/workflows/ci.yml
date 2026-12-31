@@ -96,28 +96,19 @@ jobs:
           # to how the database gets built used to set db=false and skip the one job
           # that would have run against the result - the detector disagreeing with
           # itself about what "touches the database" means.
-          db='^(supabase/|\.github/workflows/|tool/start_local_db\.sh$|tool/apply_migration_chain\.py$|tool/gen_geo_places_517\.py$|tool/gen_geo_boundaries\.py$|tool/gen_regions_names_515\.py$|tool/gen_regions_names_516\.py$)'
-          if echo "$files" | grep -qE "$db"; then d=true; else d=false; fi
-          # 609 (review item 25): a PR changing only lib/ RPC call sites used
-          # to skip the DB gate entirely. Run pgTAP when a changed Dart file
-          # touches Supabase (rpc / table queries) as well.
-          if [ "$d" = false ] && echo "$files" | grep -qE '^lib/.*\.dart$'; then
-            if git diff "origin/$BASE_REF...HEAD" | grep -qE 'supabase|Supabase|\.rpc\(|\.from\('; then d=true; fi
-          fi
-          # Fail closed. A path this detector has no class for is not evidence that the
-          # database is unaffected, so it runs the DB gate and names what it could not
-          # classify. Before this, anything unmatched fell through to db=false, which is
-          # the detector answering a question it had not answered. The classes below are
-          # the ones that cannot reach SQL: the app trees, the schema and test trees, the
-          # docs, and the tool scripts that only read or validate (each of which runs in
-          # the test job, unconditionally, with its own self-test). A tool script on
-          # neither list is unclassified on purpose: that is how the next generator gets
-          # noticed instead of silently skipped.
-          known='^(android/|ios/|lib/|test/|assets/|supabase/|\.github/|docs/|[^/]*\.md$|pubspec\.(yaml|lock)$|build\.yaml$|l10n\.yaml$|analysis_options\.yaml$|tool/(check_sql_parse|check_rollback_sql|check_rollback_file|check_rollback_coverage|check_migration_numbers|check_migration_filenames|check_ci_lists|check_cron_reschedule|check_flutter_pin|check_no_assert)\.py$|tool/no_assert_baseline\.txt$|tool/(migration_txn_lint\.sh|edge_safety_test\.cjs|check_merchant_insert_arity\.py)$|tools/arb_deep_check\.py$)'
-          unclassified=$(echo "$files" | grep -vE "$known" || true)
-          if [ -n "$unclassified" ]; then
-            echo "unclassified changed file(s): the DB gate runs rather than assume they cannot reach it"
-            echo "$unclassified"
+          # The database rule lives in tool/check_db_changes.py, not in a regex here. Two
+          # callers read it: this job, to decide whether the database steps run, and the
+          # no-op branch of pgtap-rls, to prove that answer against the same diff. One
+          # function, so the branch cannot prove a copy of the rule while the two copies
+          # drift apart. The script carries the self-test and the fail-open the inline
+          # regex had: an unclassified path still runs the gate, and a detector that
+          # refuses its input runs it too rather than answer no-database for it.
+          git diff "origin/$BASE_REF...HEAD" > "$RUNNER_TEMP/pr.diff"
+          python3 tool/check_db_changes.py --self-test
+          if db_out=$(printf '%s\n' "$files" | python3 tool/check_db_changes.py --diff-file "$RUNNER_TEMP/pr.diff"); then
+            d="${db_out#db=}"
+          else
+            echo "::warning title=Detect changed areas::The DB detector refused its input, so the database steps run rather than trust an unanswered detector."
             d=true
           fi
           echo "android=$a" >> "$GITHUB_OUTPUT"; echo "db=$d" >> "$GITHUB_OUTPUT"
@@ -1170,36 +1161,39 @@ jobs:
             echo
             echo "This run executed one file, not the full suite. A green here is not a suite green."
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Nothing to test, and this still reports
-        # The no-op half of a required check. It creates the check run by the required name and
-        # concludes success, so a PR that touches no SQL still satisfies branch protection and the
-        # summary says plainly that no database work was done.
-        #
-        # The price, recorded here because the merge box cannot record it: on the db == 'false'
-        # path this job does no database work and reports success anyway, deliberately. A required
-        # context is matched by an exact name, and success, skipped and neutral all satisfy it - so
-        # 'neutral' would satisfy it just as well, which is why this job posts success and says so
-        # here rather than posting neutral and calling it equivalent. A green here does not
-        # distinguish a suite that ran
-        # from a diff with nothing to test. That distinction lives in the annotation and the step
-        # summary below, and nowhere else: do not read this green as proof that the suite ran.
-        #
-        # Every other condition in this job is the negative form, needs.changes.outputs.db
-        # != 'false', and that is deliberate. An empty or absent output means the detector did not
-        # answer, and an unanswered detector must run the suite, not skip it. Rewriting them to
-        # == 'true' would turn a failed or missing detector into a no-op green - the same defect
-        # this job was fixed to remove, arriving from the other side.
+      # Unconditional, and that is the point: the db == 'false' branch below proves its
+      # claim against the diff, and a job that cannot see the diff cannot prove anything.
+      # The alternative was four seconds of checkout against a green that means nothing.
+      - uses: actions/checkout@v4
+      - name: Nothing to test, and this step proves it
+        # The no-op half of a required check. It creates the check run by the required
+        # name and concludes success, so a PR that touches no SQL still satisfies branch
+        # protection. What it no longer does is say so and stop: it re-derives the answer
+        # from the diff with the same detector the changes job used, and fails when the
+        # two disagree or when the diff is empty. A green here means "checked, and there
+        # is nothing here" - a claim that can go red - rather than "did nothing", which
+        # is indistinguishable from "ran and passed" to anything reading a conclusion.
         if: ${{ needs.changes.outputs.db == 'false' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          echo "::notice title=pgTAP RLS negative tests::No SQL changed in this diff, so no database work was done. This check still ran and still reports, because a required context that a path filter can skip is one a PR can make vanish."
+          set -euo pipefail
+          # The pull request's base commit, fetched by sha: the head is GitHub's merge
+          # commit for this PR, so its first parent is that base and the diff needs no
+          # merge base and cannot drift when the base branch moves under us.
+          git fetch --depth=1 --no-tags origin "$BASE_SHA"
+          git diff --name-only --no-renames FETCH_HEAD HEAD > "$RUNNER_TEMP/changed-files.txt"
+          git diff FETCH_HEAD HEAD > "$RUNNER_TEMP/pr.diff"
+          python3 tool/check_db_changes.py --self-test
+          python3 tool/check_db_changes.py --diff-file "$RUNNER_TEMP/pr.diff" --prove-no-sql \
+            < "$RUNNER_TEMP/changed-files.txt"
+          echo "::notice title=pgTAP RLS negative tests::No SQL changed in this diff, and that was proved against the diff before this check reported success. No database work was done."
           {
             echo "## pgTAP RLS negative tests - nothing to test"
             echo
-            echo "This diff changes no SQL, so no database work was done. The check still ran and still reports: a required context that a path filter can skip is one a pull request can make vanish."
+            echo "This diff changes no SQL, and the no-SQL answer was re-derived from the diff and agreed with, rather than assumed. No database work was done."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/checkout@v4
-        if: ${{ needs.changes.outputs.db != 'false' }}
       - uses: supabase/setup-cli@v1
         if: ${{ needs.changes.outputs.db != 'false' }}
         with:

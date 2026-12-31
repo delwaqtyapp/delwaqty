@@ -2026,10 +2026,16 @@ def _identifier_split(block: str, literals, index: int, span_start: int, span_en
     started, or it ends mid-word with more of the name built beside it.
 
     ONLY A NEIGHBOUR INSIDE THE SAME NAME EXPRESSION COUNTS. The first version took the nearest
-    literal anywhere before it, and a RAISE message that ends in a function name, concatenated
-    with a signature literal for the log line, has the same textual shape: it refused eleven real
-    files (649, 690-693, 744, 851, 1285, 1338, 1366, 1390) whose blocks are correct. A name is
-    built inside one expression, so the neighbour has to be inside the same span.
+    literal anywhere before it, and that refuses correct code: in 649 the literal before the
+    signature is a RAISE message ending "...reconcile drift before patching", in 690 it is an md5
+    constant, in 851 a drift message ending "...in the core" - and in each of them the || that
+    appears between that literal and the signature belongs to another statement entirely. The
+    signature literal itself is right. What trips the test is any earlier literal that happens to
+    end in a word character, a || somewhere later in the block, and a signature that starts with
+    one. Measured at this head by scanning all 563 migrations: unqualified, the neighbour test
+    refuses exactly eleven files - 649, 690, 691, 692, 693, 744, 851, 1285, 1338, 1366, 1390; with
+    the span condition, none. A name is built inside one expression, so the neighbour has to be
+    inside the same span.
     """
     region = literals[index]
     try:

@@ -326,7 +326,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get fullName => 'Vollständiger Name';
 
   @override
-  String get confirmPassword => 'Password bestätigen';
+  String get confirmPassword => 'Passwort bestätigen';
 
   @override
   String get alreadyHaveAccount => 'Haben Sie bereits ein Konto?';
@@ -343,7 +343,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Geben sie ihre telefonnummer ein und überprüfen sie sie über whatsapp und wählen sie dann ein neues passwort.';
 
   @override
-  String get backToLogin => 'Zurück zu Login';
+  String get backToLogin => 'Zurück zur Anmeldung';
 
   @override
   String get noConnection => 'Keine Internetverbindung';
@@ -868,13 +868,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get cashOnDeliveryHint => 'Gesammelt vom Kurier bei Lieferung';
 
   @override
-  String get totalIncludesDelivery => 'Total, Lieferung inklusive';
+  String get totalIncludesDelivery => 'Gesamt, Lieferung inklusive';
 
   @override
   String get creditCard => 'Kreditkarte';
 
   @override
-  String get digitalWallet => 'Digitale Wallet';
+  String get digitalWallet => 'Digitale Guthabenbörse';
 
   @override
   String get selectPaymentMethod => 'Wählen Sie die Zahlungsmethode';
@@ -1083,7 +1083,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get guestModeHint =>
-      'Melden Sie sich an, um auf Ihre Bestellungen, Favoriten und Profile zuzugreifen.';
+      'Melden Sie sich an, um auf Ihre Bestellungen, Favoriten und Ihr Profil zuzugreifen.';
 
   @override
   String get noResults => 'Keine Ergebnisse gefunden';
@@ -1123,7 +1123,7 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get goToLogin => 'Gehe zu Login';
+  String get goToLogin => 'Zur Anmeldung';
 
   @override
   String get admin => 'Admin';
@@ -1535,7 +1535,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get inStock => 'Vorratslager';
 
   @override
-  String get writeReview => 'Schreibe einen Review';
+  String get writeReview => 'Bewertung schreiben';
 
   @override
   String get ratingBreakdown => 'Ratingaufgliederung';
@@ -1560,10 +1560,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get beTheFirst => 'Seien Sie der Erste, der überprüft!';
 
   @override
-  String get yourRating => 'Dein Rating';
+  String get yourRating => 'Ihre Bewertung';
 
   @override
-  String get yourReview => 'Dein Review';
+  String get yourReview => 'Ihre Bewertung';
 
   @override
   String get submitReview => 'Überprüfung der Übermittlung';
@@ -1573,7 +1573,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sie haben diese Bestellung bereits überprüft.';
 
   @override
-  String get reviewSubmitted => 'Review eingereicht! Vielen Dank.';
+  String get reviewSubmitted => 'Bewertung gesendet! Vielen Dank.';
 
   @override
   String get reviewNeedsDeliveredOrder =>
@@ -1657,7 +1657,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get addOffer => 'Add-Angebot';
 
   @override
-  String get editOffer => 'Edit-Angebot';
+  String get editOffer => 'Angebot bearbeiten';
 
   @override
   String get deleteOffer => 'Angebot löschen';
@@ -1758,7 +1758,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get markReady => 'Als bereit markieren';
 
   @override
-  String get editProduct => 'Edit-Produkt';
+  String get editProduct => 'Produkt bearbeiten';
 
   @override
   String get addProduct => 'Additionsprodukt';
@@ -2203,7 +2203,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get changePassword => 'Passwort ändern';
 
   @override
-  String get loginActivity => 'Login-Aktivität';
+  String get loginActivity => 'Anmeldeaktivität';
 
   @override
   String get dataPrivacy => 'Daten & Privatsphäre';
@@ -2282,7 +2282,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get addFeedback => 'Füge dein Feedback hinzu...';
 
   @override
-  String get submitRating => 'Rating einreichen';
+  String get submitRating => 'Bewertung absenden';
 
   @override
   String get pickup => 'Abholung';
@@ -2557,7 +2557,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get savedPlaces => 'Gerettete Orte';
 
   @override
-  String get addHome => 'Hinzufügen von Home';
+  String get addHome => 'Zuhause hinzufügen';
 
   @override
   String get addWork => 'Hinzufügen von Arbeiten';
@@ -2993,7 +2993,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ihre Registrierung steht noch aus, bis die Admin-Zulassung vorliegt';
 
   @override
-  String get editVehicle => 'Edit-Fahrzeug';
+  String get editVehicle => 'Fahrzeug bearbeiten';
 
   @override
   String get vehicleActive => 'Aktiv';
@@ -3038,7 +3038,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get rejectionReason => 'Ablehnungsgrund';
 
   @override
-  String get walletBreakdown => 'Wallet-Aufstellung';
+  String get walletBreakdown => 'Aufschlüsselung des Guthabens';
 
   @override
   String get bonusBalance => 'Prämien';
@@ -3633,11 +3633,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Tippen Sie in der App auf die Option Lieferanbieter und füllen Sie das Anmeldeformular aus. Sie müssen Ihren Ausweis, Fahrzeuginformationen und Führerschein angeben. Nach der Überprüfung können Sie Lieferanfragen annehmen.';
 
   @override
-  String get faqQuestion4 => 'Wie füge ich Geld zum Wallet hinzu?';
+  String get faqQuestion4 => 'Wie lade ich Guthaben auf?';
 
   @override
   String get faqAnswer4 =>
-      'Gehen Sie aus dem Sidebar-Menü zum Wallet-Bereich und tippen Sie auf Top Up. Wählen Sie Ihre bevorzugte Zahlungsmethode und geben Sie den Betrag ein. Ihr Guthaben wird sofort nach erfolgreicher Zahlung aktualisiert.';
+      'Gehen Sie im Seitenmenü zum Guthabenbereich und tippen Sie auf „Aufladen“.';
 
   @override
   String get faqQuestion5 => 'Wie kontaktiere ich den Support?';
@@ -3776,7 +3776,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get typeOther => 'andere';
 
   @override
-  String get passwordUpdated => 'Password erfolgreich aktualisiert';
+  String get passwordUpdated => 'Passwort erfolgreich geändert';
 
   @override
   String get changePasswordDescription =>
@@ -4097,7 +4097,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get suggestionSaveUnconfirmed =>
-      'Konnte das Save nicht bestätigen - es könnte durchgegangen sein. Überprüfen Sie die Liste und versuchen Sie es erneut.';
+      'Das Speichern konnte nicht bestätigt werden - es kann durchgegangen sein. Bitte prüfen Sie es.';
 
   @override
   String get adminSuggestionsTitle => 'Nutzervorschläge';
@@ -4239,7 +4239,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sperrt das Kundenkonto nach der dritten Lieferverweigerung im selben Monat (Zulage: 2 Warnungen).';
 
   @override
-  String get editPenalty => 'Edit Strafe';
+  String get editPenalty => 'Strafe bearbeiten';
 
   @override
   String get suspensionDaysLabel => 'Dauer der Aussetzung (Tage)';
@@ -4322,7 +4322,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Bist du sicher, dass du diesen chat schließen willst?. Der Gesprächsverlauf wird nach 7 Tagen gelöscht.';
 
   @override
-  String get closeChatConfirmTitle => 'Close Chat';
+  String get closeChatConfirmTitle => 'Chat schließen';
 
   @override
   String get chatClosed => 'Dieser chat wurde vom support-team geschlossen.';
@@ -4877,27 +4877,27 @@ class AppLocalizationsDe extends AppLocalizations {
       'Biometrische Authentifizierung ist auf diesem Gerät nicht verfügbar';
 
   @override
-  String get biometricLogin => 'Login mit Fingerprint';
+  String get biometricLogin => 'Mit Fingerabdruck anmelden';
 
   @override
   String get biometricLoginDescription =>
       'Verwenden Sie Ihren Fingerabdruck, um sich schnell anzumelden';
 
   @override
-  String get fingerprintLogin => 'Login mit Fingerprint';
+  String get fingerprintLogin => 'Mit Fingerabdruck anmelden';
 
   @override
   String get fingerprintLoginDescription =>
       'Verwenden Sie Ihren Fingerabdruck, um sich schnell anzumelden';
 
   @override
-  String get enableFingerprint => 'Fingerprint Login aktivieren';
+  String get enableFingerprint => 'Anmeldung per Fingerabdruck aktivieren';
 
   @override
-  String get fingerprintEnabled => 'Fingerabdruck-Login aktiviert';
+  String get fingerprintEnabled => 'Anmeldung per Fingerabdruck aktiviert';
 
   @override
-  String get fingerprintDisabled => 'Fingerabdruck-Login deaktiviert';
+  String get fingerprintDisabled => 'Anmeldung per Fingerabdruck deaktiviert';
 
   @override
   String get enterPasswordForFingerprint =>
@@ -4909,18 +4909,19 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noBiometricAccountSaved =>
-      'Kein gespeichertes Konto hat Fingerabdruck-Login aktiviert. Melden Sie sich an und aktivieren Sie es in den Einstellungen.';
+      'Kein gespeichertes Konto hat die Anmeldung per Fingerabdruck aktiviert. Melden Sie sich an.';
 
   @override
   String get biometricNotEnrolled =>
-      'Auf diesem Gerät ist kein Fingerabdruck registriert. Fügen Sie eine in den Geräteeinstellungen hinzu, um das Fingerabdruck-Login zu verwenden.';
+      'Auf diesem Gerät ist kein Fingerabdruck registriert. Fügen Sie einen in den Einstellungen hinzu.';
 
   @override
-  String get enableBiometricPromptTitle => 'Fingerabdruck-Login aktivieren?';
+  String get enableBiometricPromptTitle =>
+      'Anmeldung per Fingerabdruck aktivieren?';
 
   @override
   String get enableBiometricPromptMessage =>
-      'Möchten Sie das Fingerabdruck-Login für das nächste Mal aktivieren?';
+      'Möchten Sie die Anmeldung per Fingerabdruck für das nächste Mal aktivieren?';
 
   @override
   String get enableBiometricConfirm => 'Ermöglicht';
@@ -4930,11 +4931,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get biometricEnableFailed =>
-      'Es konnte kein Fingerabdruck-Login aktiviert werden. Bitte versuchen Sie es noch einmal.';
+      'Die Anmeldung per Fingerabdruck konnte nicht aktiviert werden. Bitte versuchen Sie es erneut.';
 
   @override
   String get biometricStaleCredentials =>
-      'Biometrisches Login ist fehlgeschlagen. Das gespeicherte Login wurde aus Sicherheitsgründen zurückgesetzt. Bitte melden Sie sich mit Ihrer E-Mail und Ihrem Passwort an.';
+      'Biometrische Anmeldung fehlgeschlagen. Die gespeicherte Anmeldung wurde aus Sicherheitsgründen zurückgesetzt.';
 
   @override
   String get saveAccount => 'Sparkonto';
@@ -5228,7 +5229,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminTransactionLedger => 'Transaktions-Ledger';
 
   @override
-  String get adminWalletIntelligence => 'Wallet-Analysen';
+  String get adminWalletIntelligence => 'Guthaben-Analysen';
 
   @override
   String get adminServicePerformance => 'Serviceleistung';
@@ -5610,7 +5611,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get kpiPlatformCommission => 'Plattformkommission';
 
   @override
-  String get kpiWalletLiability => 'Wallet Haftung';
+  String get kpiWalletLiability => 'Guthabenverbindlichkeiten';
 
   @override
   String get kpiPaymentFailures => 'Zahlungsausfälle';
@@ -5754,7 +5755,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get serviceArea => 'Servicebereich';
 
   @override
-  String get walletFinancialsSection => 'Wallet & Finanzen';
+  String get walletFinancialsSection => 'Guthaben & Finanzen';
 
   @override
   String get failedToLoadFinancials => 'Gescheitert, um Finanzen zu laden';
@@ -6263,7 +6264,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get deleteNow => 'Jetzt löschen';
 
   @override
-  String get memberDeletedSuccessfully => 'Account erfolgreich gelöscht';
+  String get memberDeletedSuccessfully => 'Konto erfolgreich gelöscht';
 
   @override
   String ownerPermanentDeleteConfirm(Object name) {
@@ -6519,11 +6520,11 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get adminWalletLookupForbidden =>
-      'Nur der Besitzer kann Wallet-Inhaber nachschlagen.';
+      'Nur der Inhaber kann Guthabenkonten nachschlagen.';
 
   @override
   String get adminWalletAccountNotFound =>
-      'Für diese ID wurde kein Account gefunden.';
+      'Für diese ID wurde kein Konto gefunden.';
 
   @override
   String get memberRestoreSuccess => 'Konto wiederhergestellt';
@@ -6817,11 +6818,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Fügen Sie Ihre erste Kategorie hinzu, um zu beginnen';
 
   @override
-  String get adminHomeServiceCategories => 'Home Service Kategorien';
+  String get adminHomeServiceCategories => 'Kategorien für Haushaltsdienste';
 
   @override
   String get adminHomeServiceCategoriesEmpty =>
-      'Noch keine Home Service Kategorien';
+      'Noch keine Kategorien für Haushaltsdienste';
 
   @override
   String get adminVerificationsSubtitle =>
@@ -6906,7 +6907,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Benachrichtigen Sie vertrauenswürdige Kontakte, wenn eine Lieferung beginnt';
 
   @override
-  String get autoShareTrip => 'Auto-Share Lieferung';
+  String get autoShareTrip => 'Lieferung automatisch teilen';
 
   @override
   String get autoShareTripDescription =>
@@ -6922,7 +6923,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get temporarilyUnavailable => 'Vorübergehend nicht verfügbar';
 
   @override
-  String get storeOpenForBusiness => 'Store ist offen für das Geschäft';
+  String get storeOpenForBusiness => 'Geschäft ist geöffnet';
 
   @override
   String get availabilityHint =>
@@ -6983,7 +6984,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get financialCenter => 'Finanzplatz';
 
   @override
-  String get walletBalance => 'Wallet-Guthaben';
+  String get walletBalance => 'Guthaben';
 
   @override
   String get commission => 'Provision';
@@ -7072,7 +7073,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get walletPaymentFailed =>
-      'Unzureichendes Wallet-Guthaben, top up first';
+      'Guthaben reicht nicht, bitte zuerst aufladen';
 
   @override
   String get paymentCash => 'Bargeld';
@@ -7505,7 +7506,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get receivingAccountAdded => 'Zusätzliches Empfängerkonto';
 
   @override
-  String get addReceivingWallet => 'Empfänger-Wallet hinzufügen';
+  String get addReceivingWallet => 'Empfangskonto hinzufügen';
 
   @override
   String get receivingWalletAdded => 'Empfangende Brieftasche hinzugefügt';
@@ -7569,7 +7570,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String topupConfirmBody(Object amount, Object symbol) {
-    return 'Genehmigen Sie das Top-up von $amount $symbol? Es wird sofort der Mitglieder-Wallet gutgeschrieben.';
+    return 'Aufladung von $amount $symbol genehmigen? Sie wird dem Mitglied sofort gutgeschrieben.';
   }
 
   @override
@@ -7713,7 +7714,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get accountNumberLabel => 'Kontonummer';
 
   @override
-  String get walletNumberLabel => 'Wallet-Nummer';
+  String get walletNumberLabel => 'Guthabenkontonummer';
 
   @override
   String get instructionsLabel => 'Anweisungen';
@@ -7777,7 +7778,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Verwenden Sie Ihre Telefonnummer und WhatsApp-Verifizierung oder fahren Sie mit Google fort.';
 
   @override
-  String get whatsappOtpTitle => 'WhatsApp Account Verifizierung';
+  String get whatsappOtpTitle => 'WhatsApp-Konto bestätigen';
 
   @override
   String get whatsappOtpSubtitle =>
@@ -7904,7 +7905,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get requireProviderDocumentsTitle =>
-      'Benötigen Sie Merchant Store Dokumente';
+      'Dokumente des Verkäufers verlangen';
 
   @override
   String get requireProviderDocumentsSubtitle =>
@@ -7943,7 +7944,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get liveDeliveryMapTitle => 'Live-Route & Kundenkarte';
 
   @override
-  String get pickupPointLabel => 'Abholpunkt (Store)';
+  String get pickupPointLabel => 'Abholpunkt (Geschäft)';
 
   @override
   String get dropoffPointLabel => 'Dropoff Point (Kunde)';
@@ -8011,10 +8012,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Sie sind Offline - Umschalten, um Bestellungen zu erhalten';
 
   @override
-  String get pickStoreLocationOnMap => 'Set Store Location auf der Karte';
+  String get pickStoreLocationOnMap =>
+      'Geschäftsstandort auf der Karte festlegen';
 
   @override
-  String get useCurrentStoreGps => 'Verwenden Sie aktuelles GPS für Store';
+  String get useCurrentStoreGps => 'Aktuelles GPS für das Geschäft verwenden';
 
   @override
   String get storeCoordinatesSaved => 'Speicherkartenkoordinaten aktualisiert';
@@ -8090,10 +8092,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get driverDispatchedSuccess => 'Lieferfahrer Versand angefordert!';
 
   @override
-  String get storeOpenStatus => 'Store ist offen & Empfangen von Bestellungen';
+  String get storeOpenStatus =>
+      'Geschäft ist geöffnet und nimmt Bestellungen an';
 
   @override
-  String get storeClosedStatus => 'Store ist derzeit geschlossen';
+  String get storeClosedStatus => 'Geschäft ist derzeit geschlossen';
 
   @override
   String get uploadStoreLogo => 'Geschäftslogo hochladen';
@@ -8102,7 +8105,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get uploadStoreCover => 'Upload Cover Foto';
 
   @override
-  String get storeCategoryLabel => 'Store / Service Kategorie';
+  String get storeCategoryLabel => 'Geschäft / Leistungskategorie';
 
   @override
   String get serviceBookingsTitle => 'Servicebuchungen';
@@ -8138,7 +8141,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Plattform-Empfangskonto (Überweisung an)';
 
   @override
-  String get copyAccountNumber => 'Copy Account / Wallet Nummer';
+  String get copyAccountNumber => 'Konto- oder Guthabenkontonummer kopieren';
 
   @override
   String get viewDocumentTooltip => 'Vorschaudokument';
@@ -8267,14 +8270,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get notifTopupApprovedBody =>
-      'Ihre Wallet-Aufladeanfrage wurde genehmigt und gutgeschrieben.';
+      'Ihre Aufladeanfrage wurde genehmigt und dem Guthaben gutgeschrieben.';
 
   @override
   String get notifWalletCreditedTitle => 'Geldbörse gutgeschrieben';
 
   @override
   String get notifWalletCreditedBody =>
-      'Ihr Wallet-Guthaben wurde von der Verwaltung aktualisiert.';
+      'Ihr Guthaben wurde von der Verwaltung aktualisiert.';
 
   @override
   String get notifServiceApprovedTitle => 'Service Line genehmigt';
@@ -8445,12 +8448,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String adjustWalletSuccess(String balance) {
-    return 'Wallet angepasst. Neue Bilanz: $balance';
+    return 'Guthaben angepasst. Neuer Stand: $balance';
   }
 
   @override
   String adjustWalletFailed(String code) {
-    return 'Wallet-Anpassung fehlgeschlagen: $code';
+    return 'Anpassung des Guthabens fehlgeschlagen: $code';
   }
 
   @override
@@ -8662,7 +8665,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get checkoutWalletNotAvailable =>
-      'Wallet-Zahlung ist noch nicht verfügbar. Bitte zahlen Sie bar bei Lieferung.';
+      'Zahlung per Guthaben ist noch nicht verfügbar. Bitte zahlen Sie bei Lieferung bar.';
 
   @override
   String get checkoutCardNotAvailable =>
@@ -9490,7 +9493,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get customerTourStep5Body =>
-      'Vom Seitenmenü aus erreichen Sie Ihre Bestellungen, Profile und Beschwerden, und die Glocke hält Sie auf dem Laufenden.';
+      'Über das Seitenmenü erreichen Sie Ihre Bestellungen, Ihr Profil und Ihre Beschwerden.';
 
   @override
   String get merchantGuideStep1Title => 'Öffnen Sie Ihre Produkte';
@@ -9705,7 +9708,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get refundStatusApproved =>
-      'Eine Rückerstattung, die Ihrem Wallet hinzugefügt wurde:';
+      'Rückerstattung Ihrem Guthaben gutgeschrieben:';
 
   @override
   String get refundStatusRejected => 'Antrag auf Rückerstattung abgelehnt';
@@ -9744,7 +9747,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get returnUseReturn =>
-      'Cash Orders werden nur durch Rückgabe zurückerstattet.';
+      'Barzahlungsaufträge werden nur per Rücksendung erstattet.';
 
   @override
   String get returnRequestSent => 'Rücksendeanforderung';
@@ -9766,7 +9769,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminReturnKind => 'Rückgabe (Bargeld)';
 
   @override
-  String get adminRefundKind => 'Rückerstattung (Wallet)';
+  String get adminRefundKind => 'Rückerstattung (Guthaben)';
 
   @override
   String get adminReturnCondition => 'Waren sind in gutem Zustand';
@@ -10067,7 +10070,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get adminPricingConfirmNewOnly => 'Gilt nur für neue Anfragen.';
 
   @override
-  String get loginSecurityTitle => 'Login und Sicherheit';
+  String get loginSecurityTitle => 'Anmeldung und Sicherheit';
 
   @override
   String get showSavedPassword => 'Zeigen Sie mein gespeichertes Passwort';
@@ -10077,7 +10080,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noSavedPassword =>
-      'Auf diesem Gerät wird kein Passwort gespeichert. Schalten Sie den Fingerabdruck-Login ein, um ihn hier zu speichern.';
+      'Auf diesem Gerät ist kein Passwort gespeichert. Aktivieren Sie die Anmeldung per Fingerabdruck.';
 
   @override
   String get deviceLockReason =>
@@ -10106,7 +10109,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Wir senden einen Bestätigungslink an die neue Adresse. Ihre E-Mail ändert sich erst, nachdem Sie sie geöffnet haben.';
 
   @override
-  String get newEmailLabel => 'Neue Email';
+  String get newEmailLabel => 'Neue E-Mail';
 
   @override
   String get emailChangeSent =>
@@ -10238,7 +10241,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get biometricSignInFirst =>
-      'Melden Sie sich einmal mit Ihrem Passwort an. Danach funktioniert das Fingerabdruck-Login.';
+      'Melden Sie sich zuerst einmal mit Ihrem Passwort an. Danach funktioniert die Anmeldung per Fingerabdruck.';
 
   @override
   String forgotPasswordResendIn(int seconds) {
@@ -10269,7 +10272,8 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ihre Sitzung endete. Bitte melden Sie sich erneut an.';
 
   @override
-  String get authInvalidCredentials => 'Falsche Login-Daten oder Passwort.';
+  String get authInvalidCredentials =>
+      'Falsche Anmeldedaten oder falsches Passwort.';
 
   @override
   String get authTooManyAttempts =>
@@ -10526,7 +10530,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get workApprovedBody =>
-      'Ihr Account ist aktiv. Laden Sie die passende App herunter und melden Sie sich mit den gleichen Details an.';
+      'Ihr Konto ist aktiv. Laden Sie die passende App herunter und melden Sie sich an.';
 
   @override
   String get workApprovedDownload => 'Laden Sie die App herunter';
@@ -10584,7 +10588,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get verifiedBadgeReviewIncomplete =>
-      'Die Account Review ist noch nicht abgeschlossen';
+      'Die Prüfung des Kontos ist noch nicht abgeschlossen';
 
   @override
   String get verifiedBadgeNoPermission =>
@@ -10654,7 +10658,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get saveAccountNoThanks => 'Nein danke';
 
   @override
-  String get verifiedCelebrationLine => 'Ihr Account ist verifiziert.';
+  String get verifiedCelebrationLine => 'Ihr Konto ist bestätigt.';
 
   @override
   String verifiedCelebrationAs(String role) {
@@ -10669,7 +10673,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get verifiedCelebrationGreat => 'Groß';
 
   @override
-  String get activatedCelebrationLine => 'Ihr Account ist aktiv.';
+  String get activatedCelebrationLine => 'Ihr Konto ist aktiv.';
 
   @override
   String get activatedCelebrationBody =>
@@ -10680,7 +10684,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get biometricNeedsPassword =>
-      'Fingerprint Login benötigt ein Passwort. Ihr Konto hat sich bei Google oder Facebook angemeldet und hat noch keines: Verwenden Sie das Passwort vergessen auf dem Anmeldebildschirm, um eines festzulegen, und kommen Sie dann zurück.';
+      'Die Anmeldung per Fingerabdruck braucht ein Passwort. Ihr Konto wurde über Google oder Facebook angemeldet.';
 
   @override
   String get biometricNeedsIdentifier =>
@@ -10737,14 +10741,14 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get saveAccountOffNotice =>
-      'Fingerprint Save ist auf diesem Telefon ausgeschaltet. Schalten Sie es vom Schalter auf dem Anmeldeformular wieder ein.';
+      'Das Speichern per Fingerabdruck ist auf diesem Telefon ausgeschaltet. Schalten Sie es in den Einstellungen wieder ein.';
 
   @override
   String get chooseSavedAccount => 'Wählen Sie ein Konto';
 
   @override
   String get saveAccountPromptMessageV2 =>
-      'Ihr Login wird auf diesem Telefon verschlüsselt aufbewahrt und mit Ihrem Fingerabdruck geöffnet. Wenn Sie sich abmelden, bleibt dieses Konto auf diesem Telefon angemeldet, bis Sie es entfernen.';
+      'Ihre Anmeldung wird auf diesem Telefon verschlüsselt gespeichert und mit Ihrem Fingerabdruck geöffnet.';
 
   @override
   String get saveAccountSwitchLabel =>
@@ -10799,14 +10803,15 @@ class AppLocalizationsDe extends AppLocalizations {
   String get switchAccount => 'Wechselkonto';
 
   @override
-  String get addAnotherAccount => 'Einen anderen Account hinzufügen';
+  String get addAnotherAccount => 'Weiteres Konto hinzufügen';
 
   @override
   String get removeFromThisPhone =>
       'Entfernen Sie dieses Konto von diesem Telefon';
 
   @override
-  String get turnOnFingerprintTitle => 'Fingerprint Login einschalten?';
+  String get turnOnFingerprintTitle =>
+      'Anmeldung per Fingerabdruck einschalten?';
 
   @override
   String get turnOnFingerprintYes => 'Ja, einschalten';
@@ -10824,7 +10829,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Von diesem Telefon entfernt, konnte aber nicht auf dem Server angemeldet werden. Um seine sitzungen auf anderen geräten zu beenden, melden sie sich an und verwenden sie sign aus allen geräten.';
 
   @override
-  String get fingerprintLoginToggleTitle => 'Fingerabdruck-Login';
+  String get fingerprintLoginToggleTitle => 'Anmeldung per Fingerabdruck';
 
   @override
   String get fingerprintLoginToggleSubtitle =>
@@ -10832,7 +10837,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get fingerprintLoginTurnedOff =>
-      'Fingerprint Login ist ausgeschaltet. Dieses Telefon bleibt angemeldet, bis Sie sich abmelden.';
+      'Die Anmeldung per Fingerabdruck ist aus. Dieses Telefon bleibt angemeldet, bis Sie sich abmelden.';
 
   @override
   String get adminFinanceTools => 'Finanzinstrumente';
@@ -11121,7 +11126,7 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get orderChatClose => 'Close Chat';
+  String get orderChatClose => 'Chat schließen';
 
   @override
   String get orderChatWithCustomer => 'Chat mit dem Kunden';
@@ -11300,7 +11305,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get problemRadarWhereCashCollection => 'Lieferung: Bargeldabholung';
 
   @override
-  String get problemRadarWhereTopupReview => 'Wallet: Top-up-Review';
+  String get problemRadarWhereTopupReview => 'Guthaben: Prüfung der Aufladung';
 
   @override
   String get problemRadarWhereDriverDelay => 'Lieferung: Fahrerverspätung';
@@ -11312,10 +11317,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get problemRadarWherePayment => 'Checkout: Zahlung';
 
   @override
-  String get problemRadarWhereVerifyOtp => 'Login: Code-Check';
+  String get problemRadarWhereVerifyOtp => 'Anmeldung: Prüfung des Codes';
 
   @override
-  String get problemRadarWhereOtpSent => 'Login: gesendeter Code';
+  String get problemRadarWhereOtpSent => 'Anmeldung: Code gesendet';
 
   @override
   String get problemRadarNoRows => 'Nichts für dieses Signal zu zeigen.';
@@ -11433,7 +11438,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get directExplain =>
-      'Kunden bezahlen Ihren Shop direkt. Sie schulden der Plattform die volle Liefergebühr, die monatlich nach der Bestätigung des Eigentümers bezahlt wird. Dies sind keine Balance-Top-up-Details.';
+      'Kunden zahlen direkt an Ihr Geschäft. Sie schulden der Plattform die volle Provision.';
 
   @override
   String get directAdd => 'Zahlungsmethode hinzufügen';
@@ -11445,7 +11450,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get directLabel => 'Etikett (fakultativ)';
 
   @override
-  String get directWallet => 'Mobile Wallet';
+  String get directWallet => 'Mobiles Guthaben';
 
   @override
   String get directInsta => 'InstaPay';
@@ -11612,7 +11617,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get directAcceptHelp =>
-      'Dies sperrt die angezeigte Liefergebühr und Total. Transfer erst nach der Annahme.';
+      'Damit werden die angezeigte Liefergebühr und der Gesamtbetrag festgeschrieben. Überweisen Sie erst nach der Annahme.';
 
   @override
   String get directDriverHelp =>
@@ -11948,7 +11953,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get commissionTopupReplyView => 'Siehe Antwort';
 
   @override
-  String get commissionTopupSaved => 'Review Saved';
+  String get commissionTopupSaved => 'Prüfung gespeichert';
 
   @override
   String get commissionTopupConfirmTitle => 'Bestätigung der Überprüfung';
@@ -12186,7 +12191,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get myRolesExplain =>
-      'Sie können Delwaqty in mehr als einer Weise mit dem gleichen Login verwenden. Um zu wechseln, öffnen Sie die andere Delwaqty-App und melden Sie sich mit demselben Konto an.';
+      'Sie können Delwaqty mit derselben Anmeldung auf mehr als eine Weise nutzen.';
 
   @override
   String get myRolesSignInWith => 'Melden Sie sich an mit:';
@@ -12210,7 +12215,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String myRolesOpenAppStore(String app) {
-    return 'Öffnen Sie die $app App. Ihr Store Dashboard ist da.';
+    return 'Öffnen Sie die $app App. Dort finden Sie Ihre Geschäftsübersicht.';
   }
 
   @override
@@ -13005,7 +13010,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get insNotAMerchant => 'Dieses Konto ist kein Händler.';
 
   @override
-  String get insNotACaptain => 'Dieser Account ist kein Captain.';
+  String get insNotACaptain => 'Dieses Konto ist kein Kurierkonto.';
 
   @override
   String get insTheOrderChangedRefreshThe =>
@@ -13249,7 +13254,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get insYes => 'Ja';
 
   @override
-  String get insEditAccountNumber => 'Nummer des Edit-Kontos';
+  String get insEditAccountNumber => 'Kontonummer bearbeiten';
 
   @override
   String get insSave => 'Sparen';
@@ -13800,7 +13805,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get remittanceExtNotMerchant =>
-      'Nur der Shop-Besitzer-Account kann die Verlängerung gewähren.';
+      'Nur das Konto des Geschäftsinhabers kann die Verlängerung gewähren.';
 
   @override
   String get remittanceExtNotDriver =>
@@ -13938,7 +13943,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Der Betrag ist mehr als die offene Verpflichtung. Erzählen Sie mit dem Händler.';
 
   @override
-  String get remittanceNotDriver => 'Dieser Account ist kein Captain Account.';
+  String get remittanceNotDriver => 'Dieses Konto ist kein Kurierkonto.';
 
   @override
   String get remittanceMerchantTitle => 'Erhalten Sie Bargeld vom Kurier';
@@ -14281,7 +14286,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String shopTypeReviewNote(String note) {
-    return 'Review Note: $note';
+    return 'Prüfnotiz: $note';
   }
 
   @override
@@ -14382,8 +14387,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get mpStatePendingAck => 'Warten auf Ihre Bestätigung';
 
   @override
-  String get mpStateDisputed =>
-      'Ihr Einspruch befindet sich unter Admin Review';
+  String get mpStateDisputed => 'Ihr Einspruch wird von der Verwaltung geprüft';
 
   @override
   String get mpStateEscalated =>
@@ -14422,7 +14426,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get mpObjectNoteHint =>
-      'Warum haben Sie Einwände? (Weitergeleitet von Admin Review)';
+      'Warum legen Sie Einspruch ein? (wird der Verwaltung zur Prüfung gesendet)';
 
   @override
   String get mpObjectSubmit => 'Einspruch senden';
@@ -14457,7 +14461,8 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ihr Einspruch wurde aufgezeichnet und wird mit der Eskalation überprüft';
 
   @override
-  String get mpCodeInAdminReview => 'Diese Geldbuße wird unter Admin Review';
+  String get mpCodeInAdminReview =>
+      'Diese Geldbuße wird von der Verwaltung geprüft';
 
   @override
   String get mpCodeNotPending =>
@@ -14468,7 +14473,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Irgendetwas ging schief. Bitte versuchen Sie es noch einmal';
 
   @override
-  String get adminMerchantPenaltiesTitle => 'Fine Review für Händler';
+  String get adminMerchantPenaltiesTitle => 'Prüfung der Verkäuferstrafen';
 
   @override
   String get adminMpFilterDisputed => 'Einwände';
@@ -14563,7 +14568,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get capStatePendingAck => 'Warten auf Händlerbestätigung';
 
   @override
-  String get capStateDisputed => 'Unter Admin Review';
+  String get capStateDisputed => 'Wird von der Verwaltung geprüft';
 
   @override
   String get capStateEscalated =>

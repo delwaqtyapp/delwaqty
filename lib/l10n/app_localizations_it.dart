@@ -343,7 +343,7 @@ class AppLocalizationsIt extends AppLocalizations {
       'Inserisci il tuo numero di telefono e verificalo tramite WhatsApp, quindi scegli una nuova password.';
 
   @override
-  String get backToLogin => 'Torna a Login';
+  String get backToLogin => 'Torna all’accesso';
 
   @override
   String get noConnection => 'Nessun collegamento internet';
@@ -1122,7 +1122,7 @@ class AppLocalizationsIt extends AppLocalizations {
   }
 
   @override
-  String get goToLogin => 'Vai a Login';
+  String get goToLogin => 'Vai all’accesso';
 
   @override
   String get admin => 'Admin';
@@ -2190,7 +2190,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get changePassword => 'Cambia password';
 
   @override
-  String get loginActivity => 'Attività di Login';
+  String get loginActivity => 'Attività di accesso';
 
   @override
   String get dataPrivacy => 'Dati e privacy';
@@ -3603,7 +3603,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get faqAnswer1 =>
-      'Basta sfogliare ristoranti o negozi vicino a te, aggiungere articoli al carrello, confermare il tuo indirizzo di consegna e toccare Place Order. Paghi in contanti al corriere alla consegna.';
+      'Basta sfogliare ristoranti o negozi vicino a te, aggiungere articoli al carrello, confermare l’indirizzo di consegna e toccare «Effettua ordine». Paghi in contanti al corriere alla consegna.';
 
   @override
   String get faqQuestion2 => 'Come monitorare il mio ordine?';
@@ -7491,7 +7491,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get receivingAccountAdded => 'Account di ricezione aggiunto';
 
   @override
-  String get addReceivingWallet => 'Aggiungi Ricezione Wallet';
+  String get addReceivingWallet => 'Aggiungi conto di ricezione';
 
   @override
   String get receivingWalletAdded => 'Portafoglio ricevente aggiunto';
@@ -7739,7 +7739,7 @@ class AppLocalizationsIt extends AppLocalizations {
 
   @override
   String get registerWithPhoneFast =>
-      'Registrazione rapida con Phone & WhatsApp';
+      'Registrazione rapida con telefono e WhatsApp';
 
   @override
   String get verifyViaWhatsApp => 'Verifica tramite WhatsApp';
@@ -10040,7 +10040,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get adminPricingConfirmNewOnly => 'Riguarda solo le nuove richieste.';
 
   @override
-  String get loginSecurityTitle => 'Login e sicurezza';
+  String get loginSecurityTitle => 'Accesso e sicurezza';
 
   @override
   String get showSavedPassword => 'Mostra la password salvata';
@@ -11277,10 +11277,10 @@ class AppLocalizationsIt extends AppLocalizations {
   String get problemRadarWherePayment => 'Checkout: pagamento';
 
   @override
-  String get problemRadarWhereVerifyOtp => 'Login: controllo del codice';
+  String get problemRadarWhereVerifyOtp => 'Accesso: controllo del codice';
 
   @override
-  String get problemRadarWhereOtpSent => 'Login: codice inviato';
+  String get problemRadarWhereOtpSent => 'Accesso: codice inviato';
 
   @override
   String get problemRadarNoRows =>

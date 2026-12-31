@@ -9,6 +9,7 @@ DECLARE
   un uuid := gen_random_uuid();
   mshop uuid := gen_random_uuid(); mshop2 uuid := gen_random_uuid();
   v jsonb; v_err text; v_n integer; v_code text;
+  v_from timestamptz; v_lifetime boolean; v_expected timestamptz; v_days integer;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (uo,uo::text||'@x.i'),(uc,uc::text||'@x.i'),(ua,ua::text||'@x.i'),(um,um::text||'@x.i'),(ud,ud::text||'@x.i');
@@ -81,11 +82,38 @@ BEGIN
   v := public.cashier_my_subscription();
   ASSERT v->>'status' = 'active' AND (v->>'days_left')::int BETWEEN 58 AND 62, '624E: days left ' || v::text;
 
-  -- 624F: extension stacks from the current expiry.
+  -- 624F: extension stacks from the current expiry. The base is captured HERE, BEFORE the stacking
+  -- call: _cashier_grant INSERTs a new license row rather than updating one, so a max(expires_at)
+  -- read after the call returns the row the call just wrote, and the derivation would measure itself.
+  -- The query below is the one _cashier_grant uses for v_cur, active rows only, with the same
+  -- lifetime check: a lifetime row makes the grant return already_lifetime and stack nothing.
+  SELECT max(expires_at), bool_or(expires_at IS NULL) INTO v_from, v_lifetime
+    FROM public.cashier_user_licenses
+   WHERE user_id = uc AND status = 'active';
+  ASSERT NOT COALESCE(v_lifetime, false),
+    '624F: the fixture user must not hold a lifetime row, or the stacking call returns already_lifetime and stacks nothing';
+  ASSERT v_from > now(),
+    '624F: the 2-month license 624E created must expire in the future, or GREATEST() would stack from now() and not from it';
+
   PERFORM set_config('request.jwt.claim.sub', uo::text, true);
   PERFORM public.cashier_owner_activate(uc::text||'@x.i', 1);
   PERFORM set_config('request.jwt.claim.sub', uc::text, true);
-  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN 88 AND 93, '624F: stacking';
+
+  -- The bound is DERIVED from the same month arithmetic _cashier_grant applies to the base above:
+  --   expires := GREATEST(now(), COALESCE(v_cur, now())) + (months || ' months')::interval
+  -- and days_left is GREATEST(0, ceil((expires - now())/86400)). A hardcoded window encodes the
+  -- calendar the test was written in: 88..93 was green on 2026-12-30 and red on 2026-12-31, because
+  -- from the 31st the two-month step clamps to 28 Feb and the month after it lands on 28 Mar - 87
+  -- days, one fewer than from the 30th. A window wide enough to cover both would only move the
+  -- failure to the next month that clamps.
+  v_expected := GREATEST(now(), v_from) + interval '1 month';
+  v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
+  -- now() is the transaction timestamp, so the two calls see the same instant and the numbers agree
+  -- exactly; the one-day slack below is for a reference clock that ticks between the grant and the
+  -- read, not for the month arithmetic, which is computed rather than assumed.
+  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN v_days - 1 AND v_days,
+    format('624F: stacking: days_left %s, but the same month arithmetic gives %s days (expires %s, stacked from %s)',
+           public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);
 
   -- 624G: unknown user and bad months fail clean.
   PERFORM set_config('request.jwt.claim.sub', uo::text, true);

@@ -36,17 +36,26 @@ class ServiceBookingPage extends ConsumerStatefulWidget {
     super.key,
     required this.categoryType,
     this.preselectedProvider,
+    this.initialDate,
   });
 
   final ServiceCategoryType categoryType;
   final ServiceProvider? preselectedProvider;
+
+  /// The booking date the page opens on.
+  ///
+  /// Production passes nothing and the page takes tomorrow. A test passes a
+  /// fixed date, because a golden of this page otherwise pins whichever day it
+  /// was captured on: the four narrow-arabic frames rendered 28/12/2026 because
+  /// they were captured on the 27th, and were red from the next morning on.
+  final DateTime? initialDate;
 
   @override
   ConsumerState<ServiceBookingPage> createState() => _ServiceBookingPageState();
 }
 
 class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
-  DateTime _selectedDate = DateTime.now().add(const Duration(days: 1));
+  late DateTime _selectedDate;
   TimeOfDay _selectedTime = const TimeOfDay(hour: 10, minute: 0);
   final _addressController = TextEditingController();
   final _descriptionController = TextEditingController();
@@ -59,6 +68,8 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
   @override
   void initState() {
     super.initState();
+    _selectedDate =
+        widget.initialDate ?? DateTime.now().add(const Duration(days: 1));
     final p = widget.preselectedProvider;
     if (p != null) {
       _selectedProviderId = p.id;
@@ -103,11 +114,15 @@ class _ServiceBookingPageState extends ConsumerState<ServiceBookingPage> {
       serviceTypeLabel(widget.categoryType, l10n);
 
   Future<void> _pickDate() async {
+    // One read of the clock, and bounds that always contain the date the page
+    // opens on: an injected date must not fall outside them.
+    final now = DateTime.now();
+    final monthOut = now.add(const Duration(days: 30));
     final picked = await showDatePicker(
       context: context,
       initialDate: _selectedDate,
-      firstDate: DateTime.now(),
-      lastDate: DateTime.now().add(const Duration(days: 30)),
+      firstDate: _selectedDate.isBefore(now) ? _selectedDate : now,
+      lastDate: monthOut.isBefore(_selectedDate) ? _selectedDate : monthOut,
     );
     if (picked != null) setState(() => _selectedDate = picked);
   }

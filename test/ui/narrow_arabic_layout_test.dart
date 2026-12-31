@@ -75,6 +75,12 @@ const List<double> kTextScales = <double>[1.6, 2.0];
 /// both text scales, populated with realistic fixtures. RenderFlex overflow
 /// throws inside widget tests, so `takeException() == null` plus content
 /// assertions prove the layout survives.
+/// A fixed booking date. The page defaults to tomorrow, so a golden that reads
+/// the device clock pins the day it was captured and reddens the next morning -
+/// which is what happened to these four frames: they rendered 28/12/2026
+/// because they were captured on 27 December.
+final _fixedBookingDate = DateTime(2026, 12, 21);
+
 void main() {
   setUpAll(() async {
     await loadGoldenFonts(cairoWeights: const [400], materialIcons: true);
@@ -321,7 +327,10 @@ void main() {
         await pumpPage(
           tester,
           textScale: textScale,
-          const ServiceBookingPage(categoryType: ServiceCategoryType.plumbing),
+          ServiceBookingPage(
+            categoryType: ServiceCategoryType.plumbing,
+            initialDate: _fixedBookingDate,
+          ),
           overrides: [
             serviceBookingRepositoryProvider.overrideWithValue(
               _FakeBookingRepository(),
@@ -343,8 +352,9 @@ void main() {
           await pumpPage(
             tester,
             textScale: bookingTextScale,
-            const ServiceBookingPage(
+            ServiceBookingPage(
               categoryType: ServiceCategoryType.plumbing,
+              initialDate: _fixedBookingDate,
             ),
             overrides: [
               serviceBookingRepositoryProvider.overrideWithValue(
@@ -354,6 +364,12 @@ void main() {
             ],
           );
           await drainSystemFontsChange(tester);
+          // The frame draws the date it was given, not the day the suite runs.
+          expect(
+            find.text('21/12/2026'),
+            findsWidgets,
+            reason: 'the booking date must be the one the test supplied',
+          );
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull);
 

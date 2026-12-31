@@ -1,5 +1,17 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v272. Cut 2026-12-31 19:18 EET by the keeper. No migration lands with this cut, and no migration file is
+added, changed or renumbered by it: it reserves 1444 for the branch that carries it. `db/1444-owner-is-merchant` pushed
+`1444_cashier_shop_owner_parameter.sql` and this section had no row for it, so master's push CI has failed
+`check_ledger: SECTION2_MISSING` on every merge since that branch opened - cf0c0560 green at 15:33:51Z before it
+existed, 6d12259f failed at 16:13:50Z, 06e32e1b failed at 17:07:24Z. Neither merge caused it: the first master push
+after the branch appeared did. The branch cannot make this row itself, because section 2 is a statement about master's
+refs and in the branch's own tree 1444 belongs in section 1, which is why check_ledger passes on every head of it. When
+#2335 merges, this row moves to section 1 as LANDED and both counts move with it - section 1's 127 becomes 128 and this
+section's 205 becomes 204 - because the invariant that no row here may name a number the tree carries is enforced, and
+that second edit is planned here rather than discovered on the merge push.
+**The split is 127 numbers in the tree and 205 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
 Version v271. Cut 2026-12-27 17:31 EET by the keeper. No migration lands with this cut: it records work that was
 pushed after v269 and had no row here. Master's push CI failed "The migration ledger agrees with the tree" on six
 consecutive merges for this reason, and the migration tree was never wrong - no migration file is added, changed or
@@ -288,16 +300,16 @@ The production half - the high-water of 1422 over 731 rows - is a read, not a de
 quoted: **2026-12-26, 09:15 EET**, read-only on `bttnlkmwhorjamzemwda`. The 2026-12-22 09:53 EET session of the same
 project is the earlier read, the one whose figure this line carried until today.
 
-The consequence belongs on this line rather than in a footnote. **195 of the 204 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **195 of the 205 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1422**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1422 or it
-never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
+never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435, 1438 and 1444 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**204** numbers at or above 1002 exist only on pushed refs and never in the tree. **9** of them are above
-production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 - and the remaining **195** are at or below it, which is the consequence
+**205** numbers at or above 1002 exist only on pushed refs and never in the tree. **10** of them are above
+production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435, 1438 and 1444 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -442,7 +454,7 @@ them.
 | 1434 | 1434_insurance_zero_hold_release.sql | LANDED |
 | 1439 | 1439_acl_residue_invariant_assert.sql | IN THE TREE, NOT APPLIED |
 
-## 2. CLAIMED on pushed refs, not in the tree (204 numbers)
+## 2. CLAIMED on pushed refs, not in the tree (205 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 the tree: `git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -657,6 +669,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1431 | 1431_ramadan_mode_platform_settings.sql | muse/ramadan-admin-settings-1431 | claim stands |
 | 1435 | 1435_amount_scale_refusal_and_typmod.sql | fix/1435-amount-scale | claim stands |
 | 1438 | 1438_create_order_invalid_delivery_location.sql | fix/1438-invalid-delivery-location | claim stands |
+| 1444 | 1444_cashier_shop_owner_parameter.sql | db/1444-owner-is-merchant | claim stands - the reservation master could not make for itself; moves to section 1 as LANDED when #2335 merges |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. | MEASURED 2026-12-26: production carries admin_lookup_wallet_holder(uuid) at md5 4f841dc9eb6b5dfef28ccb3d887c8ac5 length 1446 and wallet_adjust(uuid,numeric,text) at md5 3596fb8d38a5e95687653e82297fa67c length 2479 - exactly the md5s the v4 pins held - so those pins were production's bodies and the tree cannot reproduce them. That is why the target list is 21 and not 23.
 
 ## 3. ALLOCATED, no file on any ref (1)

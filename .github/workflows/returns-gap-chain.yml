@@ -280,11 +280,18 @@ jobs:
               # re-apply 1444.
               #
               # IT CANNOT BE WIDENED, and these three conditions are what keep it narrow: the file
-              # must be 1387's, the status must be psql's 3, and the output must carry both the drift
-              # phrase and the file's own guard name. A different error from this file, or this
-              # message from a different file, reds the step exactly as it does today.
+              # must be 1387's, the status must be psql's 3, and the output must name THE OBJECT that
+              # drifted, not just the phrase it drifted from. The phrase alone is not enough: 1387's
+              # section 0 has two guards carrying "drifted from the 1381 body" and both are prefixed
+              # with the file's own name - line 149 on cashier_create_shop and line 153 on
+              # admin_decide_shop_type_request. Matching the phrase family would accept a refusal
+              # caused by admin_decide drifting, which has nothing to do with the door 1444 replaced,
+              # and the registry_obj_refused assertion would pass in that state too, so the run would
+              # go green having told the wrong story about why 1387 stopped. The object name is the
+              # difference. The other seven guards in section 0 are on 1207, 445, 446 and 1366 bodies
+              # or carry no body phrase at all, so nothing else collides with the tighter fragment.
               if [ "$base" = "1387_shop_types_registry.sql" ] && [ "$rc" -eq 3 ] \
-                 && printf '%s' "$out" | grep -q 'drifted from the 1381 body' \
+                 && printf '%s' "$out" | grep -q 'cashier_create_shop drifted from the 1381 body' \
                  && printf '%s' "$out" | grep -q 'shop_types_registry'; then
                 echo "::warning::$base refused as expected: this database already runs 1444, whose two-argument cashier_create_shop is not the 1381 body, so 1387 pre-image guard refused before any mutation. The order that works is in the refusal above: roll 1444 back, apply the block in numeric order, then re-apply 1444."
                 refused_count=$((refused_count+1))

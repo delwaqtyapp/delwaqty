@@ -77,7 +77,7 @@ Text _text(WidgetTester tester, String data) {
 
 void main() {
   setUpAll(() async {
-    await loadGoldenFonts();
+    await loadGoldenFonts(materialIcons: true);
   });
 
   testWidgets('a four-digit price keeps its currency at 320dp and 1.0x', (

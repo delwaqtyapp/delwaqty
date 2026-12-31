@@ -28,7 +28,9 @@ What it does not assert, and prints as a NOT ASSERTED block on every run: column
 constraints (the static coverage check does not compare them either, and 1432 keeps a
 column on purpose), grants, data, and DDL inside a DO block or dynamic SQL, which the
 parser cannot see. A migration whose rollback has a recorded gap in
-check_rollback_coverage.BASELINE has that gap's objects exempted here, by name, and the
+check_rollback_coverage.BASELINE has that gap's objects exempted here, by name - and for a
+function by its name with the arity stripped, because the register records names and this check
+keys functions by name and arity - and the
 run says so - one register, read by both checks, rather than a second list that drifts.
 
 Scope is the diff, not the tree: a pull request pays for the migrations it touches.
@@ -507,6 +509,13 @@ def defined_before(stem, kind, name, mig_dir=None, args=None):
     return False
 
 
+def _exempt_name(key):
+    """A register key for this object: a function without its arity, everything else as it is."""
+    if key.startswith('function:') and key.endswith(')'):
+        return key[:key.rindex('(')]
+    return key
+
+
 def exemptions(stem):
     """Objects this migration's rollback may leave, from the register the static check uses."""
     try:
@@ -566,11 +575,16 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
         rollback_acls[stem] = plan_acls(rb.read_text(encoding='utf-8'))
         exempt, reason = exemptions(stem)
         for key in list(created) + list(replaced):
-            if key in exempt:
+            # The register names a function without its arity ('function:create_reservation') and
+            # this check keys one WITH it ('function:create_reservation(6)'), so a bare `key in
+            # exempt` can never match a function and the exemption goes silently dead. Both shapes
+            # are compared, which is what keeps a recorded gap recorded.
+            if key in exempt or _exempt_name(key) in exempt:
                 created.pop(key, None)
                 replaced.pop(key, None)
+                hit = key if key in exempt else _exempt_name(key)
                 exempt_all[key] = stem
-                exempt_notes.append(f'{stem} {key} ({exempt[key]})')
+                exempt_notes.append(f'{stem} {key} ({exempt[hit]})')
         order.append((stem, rb))
         if not created and not replaced and not acls:
             # A migration that creates nothing, replaces nothing and grants nothing has no
@@ -911,6 +925,22 @@ def self_test():
     created_o, replaced_o = plan(overloads)
     report('two overloads of one function are two objects in the register',
            sorted(replaced_o) == ['function:f1(0)', 'function:f1(1)'], sorted(replaced_o))
+
+    # A FUNCTION exemption in the real register must still fire now that this check keys a
+    # function by name AND arity. 604's BASELINE entry records function:create_reservation with no
+    # arity; the plan produces function:create_reservation(6). A bare `key in exempt` matched
+    # neither, so ten function exemptions across five migrations went silently dead - and the
+    # table-key case below cannot see that, which is why this one exists.
+    fn_sql = ('CREATE OR REPLACE FUNCTION public.create_reservation(a int, b int, c int, d int, '
+              'e int, f int) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$')
+    mig, rb = fixture(fn_sql, stem='604_platform_top_vulns', rb_text='-- fixture\n')
+    db = FakeDb({'function:create_reservation': 'x'}, after={'function:create_reservation': 'x'})
+    lines = []
+    problems = chk([mig], db, fake_runner(db=db), out=lines.append)
+    report('a function exemption in the register still fires when the key carries the arity',
+           problems == [] and any('EXEMPT' in l and 'create_reservation' in l for l in lines),
+           problems + lines)
+    cleanup(rb)
 
     # The rollback itself failing, and the ERROR line with a zero exit.
     mig, rb = fixture(sql)

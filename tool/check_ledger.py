@@ -745,6 +745,19 @@ def foreign_claims(claims, refs, tree_ref, head_ref, tree_base=None):
     return foreign
 
 
+def run_head_ref():
+    """The ref this run is about: the pull request's head when there is one, else the ref that was pushed.
+
+    GITHUB_HEAD_REF is set only on pull_request events, and on a push it is empty. Handing it alone to
+    foreign_claims meant a push run arrived with no head at all, and with no head the attribution returns
+    nothing - so every number a pushed branch carried read as unattributable on master. Measured 31 Dec:
+    section 2 holds 204 such numbers, and 1444 was the first one to fire, reding Analyze & Format on every
+    master push since the 1444 branch opened while check_ledger passed on every head of that branch.
+    GITHUB_REF_NAME on a push is the branch that was pushed, which is the tree this run is reading.
+    """
+    return (os.environ.get('GITHUB_HEAD_REF') or os.environ.get('GITHUB_REF_NAME') or '').strip()
+
+
 def collisions(root, ref, ledger_text):
     """One number, one file, across every ref - and section 5 read back against it."""
     rc, out = git(root, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/', 'refs/heads/')
@@ -846,7 +859,9 @@ def collisions(root, ref, ledger_text):
             continue
         for f, rs in files.items():
             ref_numbers.setdefault(n, (f, rs[0]))
-    foreign_numbers = foreign_claims(claims, refs, ref, os.environ.get('GITHUB_HEAD_REF'), base)
+    # run_head_ref() rather than GITHUB_HEAD_REF alone: on a push that variable is empty, and with no
+    # head the attribution is empty too, so master could never say a number belonged to a branch.
+    foreign_numbers = foreign_claims(claims, refs, ref, run_head_ref(), base)
     return {'refs': len(refs), 'unreachable': unreachable, 'foreign_numbers': foreign_numbers,
             'origin_count': origin_count, 'head_count': head_count,
             'pr_named': len(pr_named), 'pr_fetched': pr_fetched,
@@ -1288,6 +1303,40 @@ name in 5b (1600), and **0** in 5c (none).
     if sorted(got) != ['1500']:
         failures.append('a tree read at HEAD must hold its own numbers in scope, got %s' % (got,))
 
+    # THE PUSH CASE, which is the one that was missing and cost master its green for three hours. A push
+    # event carries no GITHUB_HEAD_REF, so the head has to come from GITHUB_REF_NAME - and with the head
+    # named, a number only another branch carries is foreign rather than a finding. The tree is read at
+    # HEAD here, which is how ci.yml invokes it.
+    got = foreign_claims(fc_claims, fc_refs, 'HEAD', 'master')
+    if sorted(got) != ['1500', '1600']:
+        failures.append('a push run reading the tree at HEAD must attribute every number a branch other '
+                        'than master carries, got %s' % (got,))
+    got = foreign_claims(fc_claims, fc_refs, 'origin/master', 'master')
+    if sorted(got) != ['1500', '1600']:
+        failures.append('a push run at origin/master must attribute a branch-only number, got %s' % (got,))
+    # And the helper that produces that head from the environment, in all three shapes.
+    _saved = {k: os.environ.get(k) for k in ('GITHUB_HEAD_REF', 'GITHUB_REF_NAME')}
+    try:
+        os.environ['GITHUB_HEAD_REF'] = ''
+        os.environ['GITHUB_REF_NAME'] = 'master'
+        if run_head_ref() != 'master':
+            failures.append('on a push the head ref must be the pushed branch, got %r' % (run_head_ref(),))
+        os.environ['GITHUB_HEAD_REF'] = 'fix/mine'
+        os.environ['GITHUB_REF_NAME'] = '1234/merge'
+        if run_head_ref() != 'fix/mine':
+            failures.append('on a pull request the head ref must be the PR head and not the merge ref, '
+                            'got %r' % (run_head_ref(),))
+        os.environ.pop('GITHUB_HEAD_REF', None)
+        os.environ.pop('GITHUB_REF_NAME', None)
+        if run_head_ref() != '':
+            failures.append('with neither variable set the head ref must be empty, got %r' % (run_head_ref(),))
+    finally:
+        for k, v in _saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
     # THE SAME RULE FOR A RECORDED COLLISION. Thirteen were reported absent on the same tree, by the same
     # cause: the record named a branch the checkout did not carry.
     cf, cu = collision_absence(['1500'], {'1500': 'lane/not-in-this-tree'}, set(), {'lane/x'})
@@ -1642,9 +1691,12 @@ def main():
     unverifiable.extend(s2_unverifiable)
     for note in s2_notes:
         print('::notice::check_ledger: %s' % note)
-    if s2_notes:
-        print('check_ledger: %d section-2 gap(s) belong to other branches: reported here, failed on the '
-              'branch that carries them' % len(s2_notes))
+    # PRINTED EVEN AT ZERO. The count is what keeps the attribution from becoming a blind spot: 204
+    # numbers sit in section 2 and, once a push attributes them, each one is a note rather than a finding,
+    # so a run that stopped printing this line would report nothing while 204 gaps went unattributed.
+    print('check_ledger: section-2 gap(s) belonging to other branches: %d%s'
+          % (len(s2_notes), ' - reported here, failed on the branch that carries each one'
+             if s2_notes else ' (none attributed in this run)'))
     print('check_ledger: retired rows passed over: %d%s'
           % (len(retired), (' - ' + ', '.join(retired)) if retired else
              ' (none: no section 2 row states a renumber with its successor on master)'))

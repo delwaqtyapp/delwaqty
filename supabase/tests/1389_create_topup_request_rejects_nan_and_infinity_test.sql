@@ -35,9 +35,9 @@ BEGIN
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;
   ASSERT v_src IS NOT NULL, '1389: create_topup_request is missing after the chain';
-  ASSERT length(rtrim(v_src, E'\n')) = 5433
-     AND md5(rtrim(v_src, E'\n')) = '264320b83d43883e076994aa66985be1',
-    format('1389: the installed body is stripped length %s / md5 %s, not the composed 1380 body 5433 / 264320b8...',
+  ASSERT length(rtrim(v_src, E'\n')) = 5472
+     AND md5(rtrim(v_src, E'\n')) = 'fd031641c5d7c113b553a466bb866a1d',
+    format('1389: the installed body is stripped length %s / md5 %s, not the composed 1380 body 5472 / 264320b8...',
            length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
   ASSERT position('-Infinity' in v_src) > 0 AND position('TOPUP_DISABLED' in v_src) > 0,
     '1389: the composed body is missing the predicate or the customer refusal';
@@ -111,7 +111,8 @@ BEGIN
      OR p_amount = 'NaN'::numeric
      OR p_amount = 'Infinity'::numeric
      OR p_amount = '-Infinity'::numeric
-     OR p_amount <= 0 THEN$new$ in v_def) = 0 THEN
+     OR p_amount <= 0
+     OR round(p_amount, 2) <> p_amount THEN$new$ in v_def) = 0 THEN
     RAISE EXCEPTION '1389: the predicate is not in the installed definition, so this test cannot build the drifted body from it';
   END IF;
   v_def := replace(v_def, $new$  -- 1266: numeric has two values that are neither null nor <= 0, so the old
@@ -123,7 +124,8 @@ BEGIN
      OR p_amount = 'NaN'::numeric
      OR p_amount = 'Infinity'::numeric
      OR p_amount = '-Infinity'::numeric
-     OR p_amount <= 0 THEN$new$, $old$  IF p_amount IS NULL OR p_amount <= 0 THEN$old$);
+     OR p_amount <= 0
+     OR round(p_amount, 2) <> p_amount THEN$new$, $old$  IF p_amount IS NULL OR p_amount <= 0 THEN$old$);
   EXECUTE v_def;
 
   SELECT p.prosrc INTO v_src FROM pg_proc p
@@ -136,7 +138,7 @@ BEGIN
     '1389: the drifted body is not the predicate-less composition this world names';
   -- 1389's branch predicates, read the way the carrier reads them: this body is none of
   -- the three named states, so the carrier's final refusal is the branch it lands in.
-  ASSERT NOT (length(rtrim(v_src, E'\n')) = 5433 AND md5(rtrim(v_src, E'\n')) = '264320b83d43883e076994aa66985be1')
+  ASSERT NOT (length(rtrim(v_src, E'\n')) = 5472 AND md5(rtrim(v_src, E'\n')) = 'fd031641c5d7c113b553a466bb866a1d')
      AND NOT (length(rtrim(v_src, E'\n')) = 4589 AND md5(rtrim(v_src, E'\n')) = '0a048a545c7ef0b2547711941024eec5')
      AND NOT (length(v_src) BETWEEN 4069 AND 4071 AND md5(rtrim(v_src, E'\n')) = '1f92b3307d4ac0e5b7191a9b091e6285'),
     '1389: the drifted body matches a named state, so the carrier would not refuse it as drift';
@@ -172,12 +174,13 @@ BEGIN
      OR p_amount = 'NaN'::numeric
      OR p_amount = 'Infinity'::numeric
      OR p_amount = '-Infinity'::numeric
-     OR p_amount <= 0 THEN$new$);
+     OR p_amount <= 0
+     OR round(p_amount, 2) <> p_amount THEN$new$);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;
-  ASSERT length(rtrim(v_src, E'\n')) = 5433
-     AND md5(rtrim(v_src, E'\n')) = '264320b83d43883e076994aa66985be1',
+  ASSERT length(rtrim(v_src, E'\n')) = 5472
+     AND md5(rtrim(v_src, E'\n')) = 'fd031641c5d7c113b553a466bb866a1d',
     format('1389: the restored body is stripped length %s / md5 %s, not the composed body - the carrier run below would prove nothing',
            length(rtrim(v_src, E'\n')), md5(rtrim(v_src, E'\n')));
 END $w2r$;
@@ -252,7 +255,8 @@ $r$, '');
      OR p_amount = 'NaN'::numeric
      OR p_amount = 'Infinity'::numeric
      OR p_amount = '-Infinity'::numeric
-     OR p_amount <= 0 THEN$new$, $old$  IF p_amount IS NULL OR p_amount <= 0 THEN$old$);
+     OR p_amount <= 0
+     OR round(p_amount, 2) <> p_amount THEN$new$, $old$  IF p_amount IS NULL OR p_amount <= 0 THEN$old$);
   EXECUTE v_def;
   SELECT p.prosrc INTO v_src FROM pg_proc p
    WHERE p.oid = 'public.create_topup_request(numeric,text,text,text,text,text)'::regprocedure;

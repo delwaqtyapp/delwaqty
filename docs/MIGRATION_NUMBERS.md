@@ -6,28 +6,28 @@ consecutive merges for this reason, and the migration tree was never wrong - no 
 renumbered by this cut. Two rows are added below, for the branches pushed after v269 that carried a migration and had
 no row here: `fix/1435-amount-scale` and `fix/1438-invalid-delivery-location`. 1439 is not one of them: v270 landed
 it in the tree with #2301 and carries its section 1 row.
-**The split is 127 numbers in the tree and 204 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+**The split is 128 numbers in the tree and 203 only on refs**, derived by `tool/check_ledger.py` at this cut and not
 restated by hand.
 Version v270. Cut 2026-12-27 15:34 EET by the keeper. 1439 lands with this cut: the first invariant
 assert the post-chain hook can call. It wraps 1412's ACL residue set difference - it does not restate the
 allowlist or the query - and raises when the difference returns any row. tool/chain_invariant_asserts.txt
 gains its first entry at 1439, which is what the empty-list refusal needs in order to have something to
 accept. The number was allocated by main at 15:33 after the keeper measured the tree at master `712f171e`,
-and found the held claims above the tree's own top. **1435, 1436, 1437 and 1438 are held patches above this
+and found the held claims above the tree's own top. **1436, 1437 and 1438 are held patches above this
 number and are not in the tree**; their version blocks are drafted as v270-v273 and renumber as they land.
-**The split is 127 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this
+**The split is 128 numbers in the tree and 203 only on refs**, derived by `tool/check_ledger.py` at this
 cut and not restated by hand.
 Version v269. Cut 2026-12-27 09:20 EET by the keeper. 1434 lands with this cut: the zero-hold insurance release, ported from
 1262, which production never applied and which sits below the 1422 high-water and so cannot land as itself. The number was
 allocated by main at 09:12 and the file exists with this patch, so 1434 is spent; the migration, its rollback, its test and
 this row arrive in one commit, which is the rule the v268 block below put in place.
-**The split is 126 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and
+**The split is 128 numbers in the tree and 203 only on refs**, derived by `tool/check_ledger.py` at this cut and
 not restated by hand.
 Version v268. Cut 2026-12-27 03:40 EET by the keeper. The check now reads the tree the pull request becomes,
 so section 1's and section 2's headings say which tree they count and THE LINE's figures are re-measured at `fb1a0b734`,
 where they were true. Nothing landed, nothing was retired and no number moved: this cut changes what the
 document is measured against, not what it says about the numbers.
-**The split is 125 numbers in the tree and 202 only on refs**, derived by `tool/check_ledger.py` at this cut and
+**The split is 128 numbers in the tree and 203 only on refs**, derived by `tool/check_ledger.py` at this cut and
 not restated by hand.
 Version v267. Cut 2026-12-26 19:11 EET by the keeper. 1433 landed with #2265: its row moves out of section 2 and
 into section 1, so one number moves from refs to master and both counts move with it. This is the merge-up commit, and
@@ -276,7 +276,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**6 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432, 1433, 1434 and 1439.** Measured at `ccb3f0de`; the tree's highest number is 1439. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
+**7 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432, 1433, 1434, 1435 and 1439.** Measured at this merge with the two commands below; the tree's highest number is 1439. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources, and the earlier figure came from production's own registry as it stood that day, read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -288,22 +288,22 @@ The production half - the high-water of 1422 over 731 rows - is a read, not a de
 quoted: **2026-12-26, 09:15 EET**, read-only on `bttnlkmwhorjamzemwda`. The 2026-12-22 09:53 EET session of the same
 project is the earlier read, the one whose figure this line carried until today.
 
-The consequence belongs on this line rather than in a footnote. **195 of the 204 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **195 of the 203 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1422**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1422 or it
-never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
+never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431 and 1438 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**204** numbers at or above 1002 exist only on pushed refs and never in the tree. **9** of them are above
-production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 - and the remaining **195** are at or below it, which is the consequence
+**203** numbers at or above 1002 exist only on pushed refs and never in the tree. **8** of them are above
+production's high-water of 1422 - 1426, 1427, 1428, 1429, 1430, 1431, 1438 and 1424 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. IN THE TREE at or above 1002 (127 numbers)
+## 1. IN THE TREE at or above 1002 (128 numbers)
 
 **What this heading claims.** At a pull request head, the tree is the tree that pull request becomes, not master - so a migration and its row have to arrive in the same commit, and what reads them is `tool/check_ledger.py --tree-ref HEAD` in CI.
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
@@ -441,8 +441,9 @@ them.
 | 1433 | 1433_admin_vestigial_codes.sql | LANDED |
 | 1434 | 1434_insurance_zero_hold_release.sql | LANDED |
 | 1439 | 1439_acl_residue_invariant_assert.sql | IN THE TREE, NOT APPLIED |
+| 1435 | 1435_amount_scale_refusal_and_typmod.sql | IN THE TREE, NOT APPLIED |
 
-## 2. CLAIMED on pushed refs, not in the tree (204 numbers)
+## 2. CLAIMED on pushed refs, not in the tree (203 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 the tree: `git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -655,7 +656,6 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1429 | 1429_settlement_topup_doors_reject_unrounded_amount.sql | muse/settlement-topup-doors-reject | claim stands |
 | 1430 | 1430_admin_direct_topup_rejects_unrounded_amount.sql | muse/admin-direct-topup-reject | claim stands |
 | 1431 | 1431_ramadan_mode_platform_settings.sql | muse/ramadan-admin-settings-1431 | claim stands |
-| 1435 | 1435_amount_scale_refusal_and_typmod.sql | fix/1435-amount-scale | claim stands |
 | 1438 | 1438_create_order_invalid_delivery_location.sql | fix/1438-invalid-delivery-location | claim stands |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. | MEASURED 2026-12-26: production carries admin_lookup_wallet_holder(uuid) at md5 4f841dc9eb6b5dfef28ccb3d887c8ac5 length 1446 and wallet_adjust(uuid,numeric,text) at md5 3596fb8d38a5e95687653e82297fa67c length 2479 - exactly the md5s the v4 pins held - so those pins were production's bodies and the tree cannot reproduce them. That is why the target list is 21 and not 23.
 
@@ -1000,7 +1000,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-23 against origin/master `92b077b43` (tree top 1419, production high-water of that day); the counts at or below the mark are unchanged by 1419 landing above it.
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **560** `.sql` files. **554** of them carry a number at or below 1422 across **553**
+`supabase/migrations` holds **561** `.sql` files. **554** of them carry a number at or below 1422 across **553**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **553 files over 552 distinct numbers**, and that is the population every count below uses.

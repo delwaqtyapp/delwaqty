@@ -3242,7 +3242,7 @@ restore_refusal() {
     echo "the manifest for run $run lists no files, so it proves nothing: an empty list satisfies 'no path is absent' if the comparison is made the wrong way round"; return 0
   fi
   if [ "$(jq -r '(.restores.files.mismatch // []) | length' "$c" 2>/dev/null)" != "0" ]; then
-    echo "the manifest's digest does not match the bytes at this head: $(jq -r '(.restores.files.mismatch // []) | map(.path + " (manifest " + .expected + ", head " + .actual + ")") | join("; ")' "$c") - the file being merged is not the file the run regenerated"; return 0
+    echo "the manifest's digest does not match the bytes at this head: $(jq -r '(.restores.files.mismatch // []) | map(.path + " (manifest " + .expected + ", head " + .actual + ")") | join("; ")' "$c") - the bytes at this head are not the bytes the manifest records, which is what an edit to a golden after the manifest was committed looks like; the manifest is the lane's own record, and this compares it to the head, not to the run's artifact"; return 0
   fi
   if [ "$(jq -r '(.restores.files.digest_unreadable // []) | length' "$c" 2>/dev/null)" != "0" ]; then
     echo "a manifest digest could not be checked at this head: $(jq -r '(.restores.files.digest_unreadable // []) | map(.path + ": " + .why) | join("; ")' "$c")"; return 0

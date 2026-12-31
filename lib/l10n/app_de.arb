@@ -1565,7 +1565,7 @@
   "noResultsInMerchant": "Keine Ergebnisse gefunden",
   "discountPercent": "{percent} % Rabatt",
   "platformCredit": "Delwaqty-Geschenk",
-  "platformCreditAutoApplied": "Sie haben ein Delwaqty-Geschenk von {amount} EGP. Es wird automatisch von dieser Reihenfolge abgezogen.",
+  "platformCreditAutoApplied": "Sie haben ein Delwaqty-Geschenk von {amount} EGP. Es wird automatisch von dieser Bestellung abgezogen.",
   "mostOrdered": "Meistbestellt",
   "addedToCart": "Zum Warenkorb hinzugefügt",
   "options": "Optionen",
@@ -2092,7 +2092,7 @@
   "deviceUnlockStale": "Gespeicherte Anmeldeinformationen sind ungültig, melden Sie sich mit Ihrem Passwort an",
   "deviceUnlockSignOutFailed": "Konnte nicht auf diesem Telefon abmelden. Versuchen Sie es erneut oder schließen und öffnen Sie die App erneut.",
   "adminMgmtList": "Admin-Verwaltung",
-  "adminMgmtRefresh": "Erfrischend",
+  "adminMgmtRefresh": "Aktualisieren",
   "adminMgmtCreate": "Erstellen von Admin",
   "adminMgmtSearch": "Such-Administratoren...",
   "adminMgmtFilterRole": "Rolle",
@@ -2413,7 +2413,7 @@
   "availableLabel": "verfügbar",
   "noMerchantAccount": "Kein Händlerkonto",
   "noMerchantAccountDescription": "Dieses Konto ist noch nicht mit einem Händlergeschäft verknüpft.",
-  "refresh": "Erfrischend",
+  "refresh": "Aktualisieren",
   "storefront": "Ladenfront",
   "storeIdentity": "Speicherkennung",
   "storeName": "Speichername",
@@ -2497,7 +2497,7 @@
   "unsupportedImageType": "Dieser Dateityp wird nicht unterstützt. Wählen Sie ein Foto",
   "imageTooLarge": "Das Foto ist zu groß. Es müssen 5 MB oder weniger",
   "errorNotFound": "Dieser Artikel ist nicht mehr verfügbar.",
-  "errorConflict": "Etwas hat sich geändert, während du gearbeitet hast. Erfrischen und versuchen Sie es erneut.",
+  "errorConflict": "Etwas hat sich geändert, während Sie gearbeitet haben. Aktualisieren Sie und versuchen Sie es erneut.",
   "errorServerIssue": "Es ist ein Serverfehler aufgetreten. Bitte versuchen Sie es gleich noch einmal.",
   "adminDashboardOverview": "Dashboard Übersicht",
   "adminDashboardOverviewSubtitle": "Live-Plattformzähler auf einen Blick",
@@ -2937,7 +2937,7 @@
   "@earningsEmptyTitle": {
     "description": "Friendly zero-state title on the driver financial center"
   },
-  "earningsEmptyBody": "Gehen Sie online und akzeptieren Sie Ihre erste Lieferung, um mit dem Verdienen zu beginnen. Ihr Gleichgewicht, Boni und Auszahlungen werden hier angezeigt.",
+  "earningsEmptyBody": "Gehen Sie online und nehmen Sie Ihre erste Lieferung an, um zu verdienen. Ihr Guthaben, Ihre Boni und Auszahlungen erscheinen hier.",
   "@earningsEmptyBody": {
     "description": "Friendly zero-state body on the driver financial center"
   },
@@ -3621,7 +3621,7 @@
   "cashierLicenseStatusSuspended": "ausgesetzt",
   "cancelOrderConfirmBody": "Diese Bestellung stornieren? Wenn Sie bereits bezahlt haben, wird der Betrag zurückerstattet.",
   "cancelOrderLimitNote": "Sie können 2 Bestellungen pro Monat stornieren. Eine dritte Stornierung im selben Monat sperrt Ihr Konto für einige Tage. Wenn dies geschieht, wenden Sie sich an den Support in der App, um die wiederholten Stornierungen zu erklären.",
-  "cancelOrderKeep": "Reihenfolge beibehalten",
+  "cancelOrderKeep": "Bestellung behalten",
   "cancelOrderDone": "Bestellung storniert",
   "cancelOrderOutForDelivery": "Die Bestellung ist bereits zur Lieferung aus und kann hier nicht storniert werden.",
   "cancelOrderNotAllowed": "Diese Bestellung kann nicht mehr storniert werden.",
@@ -4076,17 +4076,17 @@
   },
   "adminOrderStatusUpdated": "Auftragsstatus aktualisiert",
   "adminOrderMsgUnauthenticated": "Bitte melden Sie sich erneut an.",
-  "adminOrderMsgNotFound": "Ordnung nicht gefunden.",
-  "adminOrderMsgForbidden": "Sie haben keine Erlaubnis, diese Reihenfolge zu ändern.",
+  "adminOrderMsgNotFound": "Bestellung nicht gefunden.",
+  "adminOrderMsgForbidden": "Sie dürfen diese Bestellung nicht ändern.",
   "adminOrderMsgInvalidStatus": "Dieser Status ist nicht gültig.",
   "adminOrderMsgTerminal": "Dieser Auftrag ist bereits abgeschlossen.",
   "adminOrderMsgCompletionFlow": "Die Lieferung erfolgt durch den Händler oder den Fahrer, nicht von hier.",
-  "adminOrderMsgInvalidTransition": "Diese Reihenfolge kann sich noch nicht in diesen Status bewegen.",
+  "adminOrderMsgInvalidTransition": "Diese Bestellung kann noch nicht in diesen Status wechseln.",
   "adminOrderMsgDriverRequired": "Weisen Sie zuerst einen Fahrer zu.",
   "adminOrderMsgAssignedFlow": "Diese Bestellung wird durch die verknüpfte Lieferung verwaltet.",
   "adminDeliveryCancelTitle": "Stornierung der Lieferung",
   "adminOrderMsgReasonRequired": "Geben Sie zuerst einen Grund ein.",
-  "adminDeliveryMsgLinkedToOrder": "Diese Lieferung gehört zu einer Bestellung. Ändern Sie es aus der Reihenfolge.",
+  "adminDeliveryMsgLinkedToOrder": "Diese Lieferung gehört zu einer Bestellung. Ändern Sie sie über die Bestellung.",
   "adminDeliveryMsgNotDelivery": "Das ist keine Lieferung.",
   "adminDeliveryMsgProofRequired": "Die Lieferung erfordert ein Proof-Foto oder Bargeld gesammelt zuerst.",
   "adminDeliveryMsgPaymentSettled": "Diese Lieferung ist bereits bezahlt. Stornieren Sie es von der Bestellung, so dass es zurückerstattet wird.",
@@ -4095,7 +4095,7 @@
   "adminOrderMsgOutForDelivery": "Die Bestellung ist zur Lieferung aus und kann nicht storniert werden.",
   "adminOrderCancelConfirmTitle": "Diese Bestellung stornieren?",
   "adminOrderCancelConfirmBody": "Wenn der Kunde bereits bezahlt hat, wird der Betrag an seine Brieftasche zurückgegeben. Stock wird freigegeben. Das kann nicht rückgängig gemacht werden.",
-  "adminOrderKeepOrder": "Reihenfolge beibehalten",
+  "adminOrderKeepOrder": "Bestellung behalten",
   "adminActiveOrdersBadge": "{count, plural, =0{Keine aktiven Bestellungen} one{{count} aktive Bestellung} other{{count} aktive Bestellungen}}",
   "@adminActiveOrdersBadge": {
     "placeholders": {
@@ -4329,7 +4329,7 @@
   "directInsta": "InstaPay",
   "directEmpty": "Noch keine Zahlungsmethoden",
   "directEmptyHelp": "Fügen Sie bis zu 3 Methoden hinzu und aktivieren Sie dann direkte Überweisungen, wenn die Plattform sie verfügbar macht.",
-  "directError": "Diese Aktion konnte nicht abgeschlossen werden. Erfrischen und versuchen Sie es erneut.",
+  "directError": "Diese Aktion konnte nicht abgeschlossen werden. Aktualisieren Sie und versuchen Sie es erneut.",
   "directNotLive": "Direkte Überweisungen sind noch nicht verfügbar. Ihre Zahlungsmethoden werden gespeichert.",
   "directNeedMethod": "Fügen Sie zuerst eine Zahlungsmethode hinzu.",
   "directInvalid": "Überprüfen Sie die Details. Verwenden Sie 3–80 lateinische Buchstaben, Zahlen, Leerzeichen oder @ . _ + - für die empfangende Adresse.",
@@ -4367,11 +4367,11 @@
   "directNotReceivedHelp": "Dies eröffnet einen Streit für den Eigentümer. Es wird keine Strafe verhängt.",
   "directQuoteExpiry": "Angebot läuft ab",
   "directConfirmDeadline": "Frist für die Eingangsbestätigung",
-  "directExpired": "Das Angebot ist abgelaufen oder hat sich geändert. Erfrischen Sie sich, bevor Sie fortfahren.",
+  "directExpired": "Das Angebot ist abgelaufen oder hat sich geändert. Aktualisieren Sie, bevor Sie fortfahren.",
   "directDecline": "Rückgangsangebot",
   "directAcceptFee": "Annahmezustellungsgebühr",
   "directInactive": "Kein Direct Transfer Flow für diesen Auftrag",
-  "directUnknown": "Zahlungsstatus nicht verfügbar. Erfrischen Sie sich, bevor Sie handeln.",
+  "directUnknown": "Zahlungsstatus nicht verfügbar. Aktualisieren Sie, bevor Sie fortfahren.",
   "directNoOffers": "Keine Direktüberweisungsaufträge warten",
   "directDriverQueue": "Angebotsangebote für Liefergebühren",
   "directReceivedHelp": "Bestätigen Sie erst, nachdem die vollständige Überweisung in Ihrem eigenen Konto erscheint. Ein Kundenbericht ist kein Beleg für den Erhalt.",
@@ -4428,8 +4428,8 @@
   "podPhotoError": "Das Foto konnte nicht geladen werden. Schließen und wieder öffnen.",
   "podCustomerDone": "Geliefert mit einem Bestätigungsfoto",
   "podCameraDenied": "Erlauben Sie den Kamerazugriff in Ihren Geräteeinstellungen und versuchen Sie es dann erneut.",
-  "podWrongState": "Diese Lieferung ist nicht mehr in Arbeit. Geh zurück und erfrische dich.",
-  "podNotAssigned": "Diese Lieferung wird Ihnen nicht zugewiesen. Geh zurück und erfrische dich.",
+  "podWrongState": "Diese Lieferung ist nicht mehr in Bearbeitung. Gehen Sie zurück und aktualisieren Sie.",
+  "podNotAssigned": "Diese Lieferung ist Ihnen nicht zugewiesen. Gehen Sie zurück und aktualisieren Sie.",
   "podDisabledHint": "Machen Sie ein Foto und wählen Sie einen Grund, um die Fertigstellung zu ermöglichen.",
   "adminOwnerOnly": "Nur der Kontoinhaber kann dies vorerst tun.",
   "walletTitle": "Provision",
@@ -4555,7 +4555,7 @@
   "walletErrNoMerchant": "Kein Shop für dieses Konto gefunden.",
   "walletAccountInstapay": "InstaPay",
   "walletAccountVodafone": "Vodafone Cash",
-  "walletAccountsUnavailable": "Zahlungsdetails nicht verfügbar. Ziehen Sie zum Erfrischen.",
+  "walletAccountsUnavailable": "Zahlungsdetails nicht verfügbar. Zum Aktualisieren ziehen.",
   "walletErrKeyStore": "Konnte diese Anfrage nicht sicher auf diesem Gerät speichern, so dass nichts gesendet wurde. Befreien Sie etwas Speicherplatz und versuchen Sie es erneut.",
   "walletPayeeCopy": "Kopie",
   "walletPayeeCopied": "kopiert",
@@ -5018,7 +5018,7 @@
   "@insYouHaveTooManyTop": {
     "description": "Insurance wallets and platform switches"
   },
-  "insThereIsNoFreeBalance": "Es gibt kein freies Gleichgewicht zu begleichen.",
+  "insThereIsNoFreeBalance": "Es gibt kein freies Guthaben zum Ausgleichen.",
   "@insThereIsNoFreeBalance": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5042,7 +5042,7 @@
   "@insThisOrderHasNoCaptain": {
     "description": "Insurance wallets and platform switches"
   },
-  "insThisOrderIsInsideA": "Diese Reihenfolge befindet sich in einem Batch. Akzeptieren Sie es vom Batch-Bildschirm.",
+  "insThisOrderIsInsideA": "Diese Bestellung ist in einem Batch. Nehmen Sie sie im Batch-Bildschirm an.",
   "@insThisOrderIsInsideA": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5054,7 +5054,7 @@
   "@insNotACaptain": {
     "description": "Insurance wallets and platform switches"
   },
-  "insTheOrderChangedRefreshThe": "Die Reihenfolge änderte sich. Erfrischen Sie den Bildschirm.",
+  "insTheOrderChangedRefreshThe": "Die Bestellung hat sich geändert. Aktualisieren Sie den Bildschirm.",
   "@insTheOrderChangedRefreshThe": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5090,7 +5090,7 @@
   "@insInsuranceIsOn": {
     "description": "Insurance wallets and platform switches"
   },
-  "insStoppedBalancesStillOut": "Die Versicherung wird gestoppt (Gleichgewichte können immer noch durch Abrechnung zurückgezogen werden)",
+  "insStoppedBalancesStillOut": "Die Versicherung ist gestoppt (Guthaben können weiterhin über die Abrechnung ausgezahlt werden)",
   "@insStoppedBalancesStillOut": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5333,7 +5333,7 @@
   "@insAttachTheTransferImageFirst": {
     "description": "Insurance wallets and platform switches"
   },
-  "insTheTopUpRequestWas": "Die Top-up-Anfrage wurde gesendet. Nach der Überprüfung geht das Gleichgewicht nach oben.",
+  "insTheTopUpRequestWas": "Die Aufladeanfrage wurde gesendet. Nach der Prüfung steigt das Guthaben.",
   "@insTheTopUpRequestWas": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5459,11 +5459,11 @@
       }
     }
   },
-  "insBelowMinimumCaptain": "Ihr Gleichgewicht ist unter dem Minimum. Top-up, um Cash Orders zu nehmen.",
+  "insBelowMinimumCaptain": "Ihr Guthaben liegt unter dem Mindestbetrag. Laden Sie auf, um Baraufträge anzunehmen.",
   "@insBelowMinimumCaptain": {
     "description": "Insurance wallets and platform switches"
   },
-  "insBelowMinimumMerchant": "Ihr Gleichgewicht ist unter dem Minimum. Top up, um die Versicherung am Laufen zu halten.",
+  "insBelowMinimumMerchant": "Ihr Guthaben liegt unter dem Mindestbetrag. Laden Sie auf, damit die Versicherung weiterläuft.",
   "@insBelowMinimumMerchant": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5483,7 +5483,7 @@
   "@insVodafoneCash": {
     "description": "Insurance wallets and platform switches"
   },
-  "insSendTheAmountToOne": "Senden Sie den Betrag an eines dieser Konten und laden Sie den Transfer-Screenshot hoch. Das Gleichgewicht steigt, nachdem der Besitzer es überprüft hat.",
+  "insSendTheAmountToOne": "Senden Sie den Betrag an eines dieser Konten und laden Sie den Überweisungsbeleg hoch. Das Guthaben steigt, sobald der Inhaber ihn geprüft hat.",
   "@insSendTheAmountToOne": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5723,7 +5723,7 @@
   "@pswitchPlatformSwitches": {
     "description": "Insurance wallets and platform switches"
   },
-  "pswitchRefresh": "Erfrischend",
+  "pswitchRefresh": "Aktualisieren",
   "@pswitchRefresh": {
     "description": "Insurance wallets and platform switches"
   },
@@ -5921,7 +5921,7 @@
   "@supplyReceiptsEmptyBody": {
     "placeholders": null
   },
-  "supplyReceiptsOrderRef": "Ordnung #{ref}",
+  "supplyReceiptsOrderRef": "Bestellung #{ref}",
   "@supplyReceiptsOrderRef": {
     "placeholders": {
       "ref": {
@@ -6110,7 +6110,7 @@
   "merchantPickupTokenInvalid": "Dieses QR ist nicht gültig. Bitten Sie den Kurier, ein neues QR zu zeigen und es erneut zu scannen.",
   "merchantPickupTokenUsed": "Dieses QR wurde bereits verwendet. Aktualisieren Sie die Liste, um den Status der Bestellung zu sehen.",
   "merchantPickupTokenExpired": "Dieser QR ist abgelaufen. Bitten Sie den Kurier, einen neuen zu zeigen und ihn sofort zu scannen.",
-  "merchantPickupTokenOrderMismatch": "Dieses QR ist für eine andere Bestellung. Öffnen Sie die richtige Reihenfolge und scannen Sie den QR des Kuriers.",
+  "merchantPickupTokenOrderMismatch": "Dieses QR gehört zu einer anderen Bestellung. Öffnen Sie die richtige Bestellung und scannen Sie das QR des Kuriers.",
   "merchantPickupCaptainMismatch": "Der Kurier, der dieses QR zeigt, ist nicht der Kurier, der diesem Befehl zugewiesen ist.",
   "merchantPickupRideNotReady": "Die Reise des Kuriers kann jetzt nicht beginnen. Warten Sie, bis der Kurier angekommen ist, und scannen Sie dann erneut.",
   "merchantPickupOrderNotReady": "Die Bestellung ist noch nicht bereit zu gehen. Beginnen Sie zuerst mit der Vorbereitung und scannen Sie dann den QR des Kuriers.",
@@ -6282,7 +6282,7 @@
   "mpObjectSubmit": "Einspruch senden",
   "mpDeadlineRemaining": "{hours}h {minutes}m links zu bestätigen oder Objekt",
   "mpDeadlinePassed": "Die Bestätigungsfrist ist abgelaufen",
-  "mpOrderLabel": "Ordnung {order}",
+  "mpOrderLabel": "Bestellung {order}",
   "mpRecordedAt": "Aufgezeichnet",
   "mpReasonLabel": "Grund",
   "mpCodeExecuted": "Die Geldbuße wurde ausgeführt",

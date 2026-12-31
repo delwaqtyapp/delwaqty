@@ -90,6 +90,12 @@ class Obj:
 
     @property
     def key(self):
+        # The arity is part of the identity for a function: two overloads of one name are two
+        # objects, and keying them on the name alone made one of them win and the other vanish
+        # from the register - which reads as "asserted" while nothing asserts it. 1444 creates
+        # cashier_create_shop(text, text) and cashier_create_shop(text, text, uuid) in one file.
+        if self.kind == 'function' and self.args is not None:
+            return f'{self.kind}:{self.name}({self.args})'
         return f'{self.kind}:{self.name}'
 
     def __repr__(self):
@@ -99,9 +105,20 @@ class Obj:
 def plan(sql):
     """What this migration creates, and what it replaces.
 
-    Returns (created, replaced): two dicts keyed by '<kind>:<name>'. A statement this
-    parser does not recognise contributes nothing, which is why the NOT ASSERTED block
-    exists rather than an implied all-clear.
+    Returns (created, replaced): two dicts keyed by '<kind>:<name>', and for a function
+    '<kind>:<name>(<argc>)', because two overloads of one name are two objects. A statement this
+    parser does not recognise contributes nothing, which is why the NOT ASSERTED block exists
+    rather than an implied all-clear.
+
+    WHAT A CLEAN RUN DOES NOT COVER, stated here because a clean line reads as broader than it is:
+    this parser sees top-level DDL only. Objects created or replaced inside a DO block or by dynamic
+    SQL are invisible, columns and constraints are not compared, column-level privileges,
+    GRANT ... ON ALL TABLES IN SCHEMA and default privileges are skipped, and an ACL the rollback
+    re-asserts is reported as a note rather than asserted, because the rollback's own text is the
+    only statement of the pre-image and an assertion that reads its own subject is not a
+    measurement. Those are listed in the NOT ASSERTED and SETTLED FROM THE ROLLBACK lines at the
+    end of every run; if either is missing from a run you are reading, nothing was noted and
+    nothing was skipped, and if they are present they are the population that was not measured.
     """
     import pglast
     from pglast import ast
@@ -110,7 +127,11 @@ def plan(sql):
 
     def add(store, kind, name, args=None):
         if name:
-            store[f'{kind}:{name}'] = Obj(kind, name, args)
+            obj = Obj(kind, name, args)
+            # obj.key, not f'{kind}:{name}': the register has to be keyed the same way the
+            # assertions are, or two overloads collapse into one entry and the survivor is the
+            # only thing any line of output ever refers to.
+            store[obj.key] = obj
 
     for raw in pglast.parse_sql(sql):
         node = raw.stmt
@@ -432,8 +453,17 @@ def defined_before(stem, kind, name, mig_dir=None, args=None):
     cannot tell the two apart and the database cannot either: by the time this check runs the
     migration under test is applied, so every object it touches has a definition. Reading the tree
     is the only measurement left, and it is deliberately conservative - a definition this scan
-    cannot see (dynamic SQL, a DO block) makes the object look NEW, and the assertion that follows
-    is the stricter one (absent after the rollback), so a miss reports rather than passes.
+    cannot see (dynamic SQL, a DO block) makes the object look NEW, and an object treated as new is
+    accepted when its rollback drops it.
+
+    WHERE THIS REPORTS AND WHERE IT STAYS SILENT, because the caller's silence is what a clean run
+    is made of: defined_before returns True on every cannot-tell path - not a function, a stem with
+    no number, no argument count, no pglast, a parse that raised - and the caller then reports. It
+    returns False in exactly two cases: no earlier file mentions the name at all, and files mention
+    it but none defines it at that arity. Both are accepted as new, and both are printed as ACCEPTED
+    AS NEW on every run rather than passing quietly. So the one case this says nothing about is a
+    definition it cannot see - dynamic SQL, a DO block - which is exactly the case the previous
+    version of this docstring claimed was the one that reported.
 
     Found by 1387: its rollback DROPs admin_upsert_shop_type and admin_upsert_shop_type_preset,
     which 1387 creates, and this check called both "removed a function it only replaces".
@@ -506,7 +536,7 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
     created_all, replaced_before, replaced_after = {}, {}, {}
     acl_all, execution_only = {}, []
     rollback_acls = {}
-    settled_from_rollback, gone_with_their_object = [], []
+    settled_from_rollback, gone_with_their_object, accepted_as_new = [], [], []
     failed = {}
     exempt_all, exempt_notes = {}, []
     order = []
@@ -596,6 +626,9 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
             if not defined_before(stem, obj.kind, obj.name, mig_dir, obj.args):
                 # The migration created it with CREATE OR REPLACE; nothing earlier in the tree
                 # defines it, so the rollback dropping it is the restoration, not an overreach.
+                # Printed rather than passed over: this is the branch a scan miss lands in, and a
+                # miss that says nothing is a check nobody can audit.
+                accepted_as_new.append(f'{stem} {obj.key}')
                 continue
             problems.append(f'{stem}: the rollback removed {obj.key}, which it only replaces')
         elif after == before:
@@ -639,6 +672,12 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
                 f'{item["priv"]} on {item["kind"]}:{item["name"]}, and the migration '
                 f'{item["action"]}d it')
 
+    if accepted_as_new:
+        out(f'ACCEPTED AS NEW: {len(accepted_as_new)} object(s) a CREATE OR REPLACE installed that '
+            f'no earlier migration mentions - the rollback dropping them is the restoration, and '
+            f'nothing asserts their absence')
+        for line in accepted_as_new:
+            out(f'  note: {line}')
     if settled_from_rollback:
         out(f'SETTLED FROM THE ROLLBACK: {len(settled_from_rollback)} ACL assertion(s) not measured '
             f'against the catalogue - the rollback re-asserts the same state, so nothing here '
@@ -766,22 +805,22 @@ def self_test():
     """)
     report('the parse finds every created kind and the replaced function',
            set(created) == {'table:t1', 'trigger:trg1', 'view:v1', 'cron:job1'}
-           and set(replaced) == {'function:f1'}, f'{sorted(created)} / {sorted(replaced)}')
+           and set(replaced) == {'function:f1(0)'}, f'{sorted(created)} / {sorted(replaced)}')
 
     # A rollback that removed everything it created, and changed the function it replaced.
     sql = "CREATE TABLE public.t1 (id int); CREATE OR REPLACE FUNCTION public.f1() RETURNS int LANGUAGE sql AS 'SELECT 1';"
     mig, rb = fixture(sql)
     # The rollback puts back the definition the migration replaced: present, different.
-    db = FakeDb({'function:f1': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 2'},
-                after={'function:f1': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 0'})
+    db = FakeDb({'function:f1(0)': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 2'},
+                after={'function:f1(0)': 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 0'})
     problems = chk([mig], db, fake_runner(db=db))
     report('a rollback that restores everything passes', problems == [], problems)
     cleanup(rb)
 
     # A created table the rollback left behind.
     mig, rb = fixture(sql)
-    db = FakeDb({'table:t1': 't1', 'function:f1': 'x'},
-                after={'table:t1': 't1', 'function:f1': 'y'})
+    db = FakeDb({'table:t1': 't1', 'function:f1(0)': 'x'},
+                after={'table:t1': 't1', 'function:f1(0)': 'y'})
     problems = chk([mig], db, fake_runner(db=db))
     report('a created table left in place fails, and is named',
            len(problems) == 1 and 'table:t1' in problems[0], problems)
@@ -790,17 +829,17 @@ def self_test():
     # A replaced function the rollback did not touch: the 1432 shape, one layer down.
     mig, rb = fixture(sql)
     same = 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 1'
-    db = FakeDb({'function:f1': same}, after={'function:f1': same})
+    db = FakeDb({'function:f1(0)': same}, after={'function:f1(0)': same})
     problems = chk([mig], db, fake_runner(db=db))
     report('a replaced function left as the migration installed it fails',
-           len(problems) == 1 and 'function:f1' in problems[0] and 'nothing it replaced is back' in problems[0],
+           len(problems) == 1 and 'function:f1(0)' in problems[0] and 'nothing it replaced is back' in problems[0],
            problems)
     cleanup(rb)
 
     # A replaced function the rollback dropped outright, where an earlier migration defines it.
     earlier = 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 1'
     mig, rb = fixture(sql)
-    db = FakeDb({'function:f1': 'x'}, after={})
+    db = FakeDb({'function:f1(0)': 'x'}, after={})
     problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(earlier))
     report('a replaced function the rollback dropped fails when an earlier migration defines it',
            len(problems) == 1 and 'removed' in problems[0], problems)
@@ -810,7 +849,7 @@ def self_test():
     # REPLACE on a brand-new function is a creation, so the rollback dropping it is the
     # restoration - and the case that used to fail here was this check's own misreading.
     mig, rb = fixture(sql)
-    db = FakeDb({'function:f1': 'x'}, after={})
+    db = FakeDb({'function:f1(0)': 'x'}, after={})
     problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree())
     report('a CREATE OR REPLACE of a function nothing earlier defines, dropped by its rollback, passes',
            problems == [], problems)
@@ -847,7 +886,7 @@ def self_test():
     four = ('CREATE OR REPLACE FUNCTION public.f1(a int) RETURNS int LANGUAGE sql AS '
             '$$ SELECT 1 $$')
     mig, rb = fixture(sql, rb_text='-- fixture\n')
-    db = FakeDb({'function:f1': 'x'}, after={})
+    db = FakeDb({'function:f1(0)': 'x'}, after={})
     problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(four))
     report('an earlier file defining the same name at a different arity does not make it a replace',
            problems == [], problems)
@@ -858,19 +897,28 @@ def self_test():
     same = ('CREATE OR REPLACE FUNCTION public.f1() RETURNS int LANGUAGE sql AS '
             '$$ SELECT 1 $$')
     mig, rb = fixture(sql, rb_text='-- fixture\n')
-    db = FakeDb({'function:f1': 'x'}, after={})
+    db = FakeDb({'function:f1(0)': 'x'}, after={})
     problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(same))
     report('an earlier file defining the same name at the same arity still fails the drop',
            len(problems) == 1 and 'removed' in problems[0], problems)
     cleanup(rb)
 
+    # Two overloads of one function in one migration: 1444's cashier_create_shop(text, text) and
+    # cashier_create_shop(text, text, uuid). Keyed on the name they collapsed and one of the pair was
+    # never asserted - a clean run that did not mean what it looked like.
+    overloads = ('CREATE OR REPLACE FUNCTION public.f1() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;'
+                 'CREATE OR REPLACE FUNCTION public.f1(a int) RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;')
+    created_o, replaced_o = plan(overloads)
+    report('two overloads of one function are two objects in the register',
+           sorted(replaced_o) == ['function:f1(0)', 'function:f1(1)'], sorted(replaced_o))
+
     # The rollback itself failing, and the ERROR line with a zero exit.
     mig, rb = fixture(sql)
-    problems = chk([mig], FakeDb({'function:f1': 'x'}), fake_runner((False, '', 'the rollback exited 2')))
+    problems = chk([mig], FakeDb({'function:f1(0)': 'x'}), fake_runner((False, '', 'the rollback exited 2')))
     report('a rollback that exits nonzero fails', len(problems) == 1 and 'exited 2' in problems[0], problems)
     cleanup(rb)
     mig, rb = fixture(sql)
-    problems = chk([mig], FakeDb({'function:f1': 'x'}),
+    problems = chk([mig], FakeDb({'function:f1(0)': 'x'}),
                      fake_runner((False, 'ERROR: boom', 'the rollback printed 1 ERROR line(s)')))
     report('a rollback that prints ERROR fails even at exit 0',
            len(problems) == 1 and 'ERROR' in problems[0], problems)

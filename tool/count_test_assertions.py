@@ -25,6 +25,21 @@ What can honestly be counted, and where each number comes from:
   * A file with neither is mode=none, reported as such rather than as zero, because
     zero would read as "ran and checked nothing".
 
+COVERAGE of the plan-versus-recorded report, stated here because a check that hides its
+limits is a check you cannot trust:
+
+  * It reports on files that declare a plan in their own source. A file with no plan is
+    not its population, and says nothing about it either way.
+  * recorded is the larger of the per-line ok/not-ok count and finish()'s summary total,
+    because neither source is complete on its own: a DO-block-wrapped assertion records
+    without a per-line ok, and a file can print ok lines and no summary.
+  * A no_plan file has no declared count to compare against, so only the zero-recorded
+    half of the rule applies to it, and a non-zero count is reported as unknown rather
+    than as a pass.
+  * A file whose plan is computed from the same expression that decides whether the
+    assertions run can agree with itself at zero, and no counter outside the file can see
+    that. It is a defect in the file's design, not a gap this report can close.
+
 Usage:
   count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
   count_test_assertions.py --summarize <tsv>
@@ -51,8 +66,24 @@ import argparse
 import os
 import re
 import sys
+import tempfile
+from pathlib import Path
 
 PLAN = re.compile(r"^\s*1\.\.(\d+)\s*$")
+# A run that dies prints an error, and an error is not silence: psql prefixes it with the
+# file and the line ("psql:/path:33: ERROR:  ..."), so this matches that and the bare form.
+# It is read before the counts, because a file that died halfway has recorded a prefix of
+# its assertions and comparing that prefix to the plan would call a crash a short run.
+PSQL_ERROR = re.compile(r"(?m)^(?:psql:[^\n]*?:)?\s*ERROR:")
+# The plan a file declares in its own source, read through strip_comments: the word "plan"
+# appears in prose in these files - 638's "every active plan (636 and 637)" is the instance
+# that put a file on a list it did not belong on.
+SOURCE_PLAN = re.compile(r"(?im)^\s*select\s+plan\s*\(\s*(\d+)\s*\)")
+NO_PLAN = re.compile(r"(?i)\bno_plan\b")
+# finish()'s summary, in the shapes pgTAP prints it. The total is what is wanted, never
+# the failures: "failed 2 tests of 8" recorded eight results.
+SUMMARY_ALL = re.compile(r"\bAll\s+(\d+)\s+tests?\s+passed\b")
+SUMMARY_FAILED = re.compile(r"\bfailed\s+(\d+)\s+tests?\s+of\s+(\d+)\b")
 OK = re.compile(r"^\s*ok\s+(\d+)\b")
 NOT_OK = re.compile(r"^\s*not ok\s+(\d+)\b")
 ASSERT = re.compile(r"^\s*assert\b", re.IGNORECASE)
@@ -184,9 +215,66 @@ def assert_count(source):
     return n
 
 
+def plan_from_source(source):
+    """The plan the file declares in its own source, or None. Comments are not code."""
+    if source is None:
+        return None
+    m = SOURCE_PLAN.search(strip_comments(source))
+    return int(m.group(1)) if m else None
+
+
+def recorded_count(output):
+    """(recorded, per_line, summary): the larger of the per-line count and the summary total.
+
+    Neither source is sufficient alone. A pgTAP assertion wrapped in a DO block records
+    without printing a per-line ok - 1440 records eight and prints none, while finish()
+    says "failed 2 tests of 8" - and a file can print eight ok lines and no summary at all
+    (1436). The larger of the two counts both, and the max means a run that prints both is
+    not counted twice.
+    """
+    per_line = 0
+    summary = 0
+    for line in output.splitlines():
+        if OK.match(line) or NOT_OK.match(line):
+            per_line += 1
+        m = SUMMARY_ALL.search(line)
+        if m:
+            summary = max(summary, int(m.group(1)))
+        m = SUMMARY_FAILED.search(line)
+        if m:
+            summary = max(summary, int(m.group(2)))
+    return max(per_line, summary), per_line, summary
+
+
+def plan_verdict(source, output):
+    """(verdict, declared, recorded): ok, zero, short, or unknown.
+
+    unknown is the honest answer for the two shapes this cannot decide, and it says so
+    rather than guessing: a file that declares no plan is not this rule's population, and a
+    no_plan file has no declared count to compare against - only the zero half applies.
+    """
+    stripped = strip_comments(source or "")
+    declared = plan_from_source(source)
+    recorded = recorded_count(output)[0]
+    if NO_PLAN.search(stripped):
+        return ("zero" if recorded == 0 else "unknown", declared, recorded)
+    if declared is None:
+        return ("unknown", None, None)
+    if recorded == 0:
+        return ("zero", declared, recorded)
+    if recorded < declared:
+        return ("short", declared, recorded)
+    return ("ok", declared, recorded)
+
+
 def classify(test_file, output_file):
     output = read_text(output_file) if output_file else None
     source = read_text(test_file)
+
+    if output is not None and PSQL_ERROR.search(output):
+        # A run that died is an error whatever else it printed: a plan line and a prefix of
+        # ok lines do not make a crashed run a short one.
+        return {"mode": "error"}
 
     if output is not None:
         plan, ok, not_ok = tap_counts(output)
@@ -217,16 +305,63 @@ def format_line(test_file, c):
         )
     if c["mode"] == "assert":
         return "COUNT %s mode=assert asserts=%d source=file" % (test_file, c["asserts"])
+    if c["mode"] == "error":
+        return "COUNT %s mode=error note=run-did-not-complete" % test_file
     return "COUNT %s mode=none assertions=0 note=verdict-is-exit-code" % test_file
 
 
-def record_row(test_file, c):
+def record_row(test_file, c, declared=None, verdict=None):
+    """The TSV row. The last two fields carry the plan check, so the summary can report the
+    denominator instead of leaving it to whoever greps the log."""
+    def tail():
+        return ["" if declared is None else str(declared), verdict or ""]
     if c["mode"] == "tap":
         plan = "" if c["plan"] is None else str(c["plan"])
-        return "\t".join(["tap", test_file, plan, str(c["ok"]), str(c["not_ok"])])
+        return "\t".join(["tap", test_file, plan, str(c["ok"]), str(c["not_ok"])] + tail())
     if c["mode"] == "assert":
-        return "\t".join(["assert", test_file, "", str(c["asserts"]), ""])
-    return "\t".join(["none", test_file, "", "", ""])
+        return "\t".join(["assert", test_file, "", str(c["asserts"]), ""] + tail())
+    if c["mode"] == "error":
+        return "\t".join(["error", test_file, "", "", ""] + tail())
+    return "\t".join(["none", test_file, "", "", ""] + tail())
+
+
+def table_rows(path):
+    """The per-file classification as markdown rows, so the page shows the table, not a count.
+
+    One row per file, with the mode it was classified as, the plan it declared, what the
+    run recorded, and the plan verdict where there is one. A reader who cannot see this
+    cannot tell a file that asserted from a file that printed nothing.
+    """
+    text = read_text(path)
+    rows = []
+    for row in text.splitlines():
+        parts = row.split("\t")
+        if len(parts) < 5:
+            continue
+        mode, name, plan, ok, not_ok = parts[0], parts[1], parts[2], parts[3], parts[4]
+        declared = parts[5] if len(parts) > 5 else ""
+        verdict = parts[6] if len(parts) > 6 else ""
+        if mode == "tap":
+            recorded = "%s of %s" % (int(ok or 0) + int(not_ok or 0), plan or "?")
+        elif mode == "assert":
+            recorded = "%s assert(s) counted from the file" % (ok or 0)
+        elif mode == "error":
+            recorded = "did not complete"
+        else:
+            recorded = "nothing recorded"
+        rows.append("| %s | %s | %s | %s | %s |"
+                    % (name, mode, declared or "-", recorded, verdict or "-"))
+    return rows
+
+
+def format_table(path):
+    """The whole table: the header and one row per file. A count is not a table."""
+    rows = table_rows(path)
+    if not rows:
+        return "No per-file classification was recorded."
+    header = ["| file | mode | declared plan | recorded | plan verdict |",
+              "| --- | --- | --- | --- | --- |"]
+    return "\n".join(header + rows)
 
 
 def summarize(path):
@@ -234,12 +369,21 @@ def summarize(path):
     if not text:
         return "assertions: no per-file counts were recorded"
     tap_files = tap_plan = tap_ok = 0
-    assert_files = assert_total = none_files = 0
+    assert_files = assert_total = none_files = error_files = 0
+    plan_files = zero_files = short_files = 0
     for row in text.splitlines():
         parts = row.split("\t")
         if len(parts) < 5:
             continue
         mode, _name, plan, ok, _not_ok = parts[0], parts[1], parts[2], parts[3], parts[4]
+        declared = parts[5] if len(parts) > 5 else ""
+        verdict = parts[6] if len(parts) > 6 else ""
+        if declared:
+            plan_files += 1
+            if verdict == "zero":
+                zero_files += 1
+            elif verdict == "short":
+                short_files += 1
         if mode == "tap":
             tap_files += 1
             tap_plan += int(plan) if plan else int(ok or 0)
@@ -247,14 +391,19 @@ def summarize(path):
         elif mode == "assert":
             assert_files += 1
             assert_total += int(ok or 0)
+        elif mode == "error":
+            error_files += 1
         else:
             none_files += 1
     return (
         "assertions: %d pgTAP file(s) printed %d ok line(s) against %d planned; "
         "%d assert-mode file(s) hold %d assert statement(s) (counted from the files, "
         "not observed at run time); %d file(s) carry no assertion count because their "
-        "verdict is the exit code"
-        % (tap_files, tap_ok, tap_plan, assert_files, assert_total, none_files)
+        "verdict is the exit code; %d file(s) did not complete and are counted as "
+        "errors, not as silence; %d file(s) declare a plan and were compared against it: "
+        "%d recorded nothing, %d recorded fewer than they declared"
+        % (tap_files, tap_ok, tap_plan, assert_files, assert_total, none_files, error_files,
+           plan_files, zero_files, short_files)
     )
 
 
@@ -410,6 +559,36 @@ def self_test():
         # nothing to count is reported as none, never as zero assertions
         plain_src = write(tmp, "p.sql", "begin;\nselect 1;\nrollback;\n")
         plain_out = write(tmp, "p.out", "")
+        # ---- the plan-versus-recorded rule, and the two shapes it must not get wrong ----
+        # 1436's shape: eight ok lines, no summary at all.
+        tap8_src = write(tmp, "t8.sql", "select plan(8);\n")
+        tap8_out = write(tmp, "t8.out", "\n".join("ok %d - t" % i for i in range(1, 9)) + "\n")
+        cases.append((str(plan_verdict(read_text(tap8_src), read_text(tap8_out))),
+                      "('ok', 8, 8)"))
+        # 1440's shape: no per-line output, and finish()'s summary says eight.
+        summary_out = write(tmp, "s8.out", "# failed 2 tests of 8\n")
+        cases.append((str(plan_verdict(read_text(tap8_src), read_text(summary_out))),
+                      "('ok', 8, 8)"))
+        # a plan and nothing recorded is the case this exists for.
+        nothing_out = write(tmp, "n8.out", "1..8\n")
+        cases.append((str(plan_verdict(read_text(tap8_src), read_text(nothing_out))),
+                      "('zero', 8, 0)"))
+        # fewer than declared is short, not zero and not ok.
+        short_out2 = write(tmp, "short8.out", "1..8\nok 1 - a\nok 2 - b\n")
+        cases.append((str(plan_verdict(read_text(tap8_src), read_text(short_out2))),
+                      "('short', 8, 2)"))
+        # a run that died is an error, even with a plan line and ok lines printed first.
+        died_out = write(tmp, "died.out", "1..8\nok 1 - a\npsql:/tmp/t8.sql:33: ERROR:  boom\n")
+        cases.append((format_line("died.sql", classify(tap8_src, died_out)),
+                      "COUNT died.sql mode=error note=run-did-not-complete"))
+        # no_plan: only the zero half applies, and the rest is unknown rather than a guess.
+        noplan_src = write(tmp, "np.sql", "select no_plan();\n")
+        cases.append((str(plan_verdict(read_text(noplan_src), read_text(nothing_out))),
+                      "('zero', None, 0)"))
+        # the word plan in a comment is not a declared plan: 638's shape.
+        comment_src = write(tmp, "c.sql", "-- every active plan (636 and 637)\nselect 1;\n")
+        cases.append((str(plan_from_source(read_text(comment_src))), "None"))
+
         cases.append((format_line("p.sql", classify(plain_src, plain_out)),
                       "COUNT p.sql mode=none assertions=0 note=verdict-is-exit-code"))
 
@@ -419,11 +598,25 @@ def self_test():
             record_row("a.sql", classify(assert_src, empty_out)),
             record_row("p.sql", classify(plain_src, plain_out)),
         ]) + "\n")
+        # the population line counts plan-declaring files and their verdicts, so the
+        # denominator is reported rather than inferred from a grep
+        tsv2 = write(tmp, "counts2.tsv", "\n".join([
+            record_row("t8.sql", classify(tap8_src, tap8_out), 8, "ok"),
+            record_row("n8.sql", classify(tap8_src, nothing_out), 8, "zero"),
+            record_row("s8.sql", classify(tap8_src, short_out2), 8, "short"),
+            record_row("a.sql", classify(assert_src, empty_out), None, "unknown"),
+        ]) + "\n")
+        got2 = summarize(tsv2)
+        cases.append((got2.split("; ")[-1],
+                      "3 file(s) declare a plan and were compared against it: "
+                      "1 recorded nothing, 1 recorded fewer than they declared"))
         got = summarize(tsv)
         want = ("assertions: 1 pgTAP file(s) printed 2 ok line(s) against 2 planned; "
                 "1 assert-mode file(s) hold 2 assert statement(s) (counted from the files, "
                 "not observed at run time); 1 file(s) carry no assertion count because their "
-                "verdict is the exit code")
+                "verdict is the exit code; 0 file(s) did not complete and are counted as "
+                "errors, not as silence; 0 file(s) declare a plan and were compared against "
+                "it: 0 recorded nothing, 0 recorded fewer than they declared")
         cases.append((got, want))
 
         # ---- the baseline: a floor, and a list of what must be there
@@ -470,6 +663,26 @@ def self_test():
             print("SELF-TEST FAILED")
             print("  got:  %s" % got)
             print("  want: %s" % want)
+    with tempfile.TemporaryDirectory() as tmp:
+        tsv = Path(tmp) / "counts.tsv"
+        tsv.write_text(
+            "tap\tsupabase/tests/a_test.sql\t3\t3\t0\t3\tok\n"
+            "assert\tsupabase/tests/b_test.sql\t\t5\t\t\t\n"
+            "error\tsupabase/tests/c_test.sql\t\t\t\t\t\n"
+            "none\tsupabase/tests/d_test.sql\t\t\t\t\t\n", encoding="utf-8")
+        table = format_table(str(tsv))
+        cases.append(("the table has a header and one row per file",
+                      table.count("\n") == 5 and "| file | mode |" in table))
+        cases.append(("a tap row shows what was recorded against what it declared",
+                      "| supabase/tests/a_test.sql | tap | 3 | 3 of 3 | ok |" in table))
+        cases.append(("an error row says it did not complete, not that it recorded nothing",
+                      "| supabase/tests/c_test.sql | error | - | did not complete | - |" in table))
+        cases.append(("a none row says nothing was recorded",
+                      "| supabase/tests/d_test.sql | none | - | nothing recorded | - |" in table))
+        empty = Path(tmp) / "empty.tsv"
+        empty.write_text("", encoding="utf-8")
+        cases.append(("an empty record says so instead of printing a header alone",
+                      format_table(str(empty)) == "No per-file classification was recorded."))
     if failed:
         print("self-test: %d of %d case(s) failed" % (failed, len(cases)))
         return 1
@@ -483,6 +696,7 @@ def main():
     ap.add_argument("--output", default=None)
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
+    ap.add_argument("--table", default=None, help="print the per-file classification as a markdown table")
     ap.add_argument("--write-baseline", dest="write_baseline", default=None)
     ap.add_argument("--check-baseline", dest="check_baseline", default=None)
     ap.add_argument("--root", default=".", help="repository root, for the baseline modes")
@@ -507,15 +721,26 @@ def main():
     if args.summarize:
         print(summarize(args.summarize))
         return 0
+    if args.table:
+        print(format_table(args.table))
+        return 0
     if not args.test_file:
         ap.error("a test file is required unless --summarize or --self-test is used")
 
     c = classify(args.test_file, args.output)
     print(format_line(args.test_file, c))
+    # Report only. The verdict is printed and the exit code is unchanged: making this a gate
+    # is a separate one-line change, taken after one real chain has been read, because a
+    # counter that reddens a file for the wrong reason is worse than one that says nothing.
+    verdict, declared, recorded = plan_verdict(
+        read_text(args.test_file), read_text(args.output) if args.output else "")
+    if verdict in ("zero", "short") and c["mode"] != "error":
+        print("PLANCHECK %s declared=%s recorded=%s verdict=%s"
+              % (args.test_file, declared, recorded, verdict))
     if args.record:
         try:
             with open(args.record, "a", encoding="utf-8") as fh:
-                fh.write(record_row(args.test_file, c) + "\n")
+                fh.write(record_row(args.test_file, c, declared, verdict) + "\n")
         except OSError as exc:
             # A count that cannot be recorded must not fail the suite it describes.
             print("count record failed: %s" % exc, file=sys.stderr)

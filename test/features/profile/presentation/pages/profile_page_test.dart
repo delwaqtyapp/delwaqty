@@ -7,6 +7,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:delwaqty/core/localization/locale_provider.dart';
+import 'package:delwaqty/core/theme/app_theme.dart';
 import 'package:delwaqty/core/theme/theme_mode_provider.dart';
 import 'package:delwaqty/data/datasources/local/shared_preferences_service.dart';
 import 'package:delwaqty/domain/entities/user.dart';
@@ -20,7 +21,10 @@ import 'package:delwaqty/features/customer/settings/presentation/pages/language_
 import 'package:delwaqty/features/customer/settings/presentation/pages/settings_page.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 import 'package:delwaqty/shared/widgets/app_shell.dart';
+import 'package:delwaqty/shared/widgets/design/premium_card.dart';
 import 'package:delwaqty/shared/widgets/appearance_segmented.dart';
+
+import '../../../../helpers/golden_harness.dart';
 
 class _MockProfileRepository extends Mock implements ProfileRepository {}
 
@@ -43,6 +47,8 @@ Widget _buildTestApp(
   ProfileRepository repo,
   SharedPreferencesService prefs, {
   Widget home = const ProfilePage(),
+  Locale locale = const Locale('en'),
+  double textScale = 1.0,
 }) {
   return ProviderScope(
     overrides: [
@@ -53,7 +59,15 @@ Widget _buildTestApp(
     child: MaterialApp(
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
-      locale: Locale('en'),
+      locale: locale,
+      theme: locale.languageCode == 'ar'
+          ? AppTheme.lightTheme(fontFamily: 'Cairo')
+          : null,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: child!,
+      ),
       home: home,
     ),
   );
@@ -84,6 +98,10 @@ Widget _buildTestAppWithBottomNav(
 }
 
 void main() {
+  setUpAll(() async {
+    await loadGoldenFonts(cairoWeights: const [400, 700], materialIcons: true);
+  });
+
   late _MockProfileRepository mockRepo;
   late SharedPreferencesService prefs;
 
@@ -106,6 +124,61 @@ void main() {
       }
       original?.call(details);
     };
+  }
+
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets(
+      '320dp ${textScale}x Arabic keeps the phone above the wallet card',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        const phone = '01000000055';
+        final profileUser = _user.copyWith(
+          fullName: 'محمد أحمد عبدالله السيد',
+          phone: phone,
+        );
+        when(() => mockRepo.watchProfile(any()))
+            .thenAnswer((_) => Stream.value(profileUser));
+
+        await tester.pumpWidget(
+          _buildTestApp(
+            mockRepo,
+            prefs,
+            locale: const Locale('ar'),
+            textScale: textScale,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await drainSystemFontsChange(tester);
+        await tester.pumpAndSettle();
+
+        final phoneFinder = find.text(phone);
+        final walletFinder = find
+            .ancestor(
+              of: find.text('المحفظة').first,
+              matching: find.byType(PremiumCard),
+            )
+            .first;
+        expect(phoneFinder, findsOneWidget);
+        expect(walletFinder, findsOneWidget);
+        expect(
+          tester.getRect(phoneFinder).bottom,
+          lessThanOrEqualTo(tester.getRect(walletFinder).top),
+        );
+        expectEveryGlyphHasALoadedFont(
+          tester,
+          loadedFamilies: {'Cairo', 'MaterialIcons'},
+        );
+        await expectLater(
+          find.byType(ProfilePage),
+          matchesGoldenFile(
+            'goldens/profile_header_320_scale${textScale == 1.0 ? 10 : 20}.png',
+          ),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 
   testWidgets('saves edited profile fields without crashing', (tester) async {

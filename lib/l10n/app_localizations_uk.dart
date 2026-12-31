@@ -1091,8 +1091,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get noResults => 'Немає результатів';
 
   @override
-  String get errorLoading =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+  String get errorLoading => 'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get nearbyEmptyHint =>
@@ -1254,7 +1253,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get filter => 'Фільтри';
 
   @override
-  String get verify => 'Підтвердити';
+  String get verify => 'Перевірити';
 
   @override
   String get setPending => 'Комплектація';
@@ -2300,7 +2299,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get driverEnRoute => 'Кур’єр у дорозі';
 
   @override
-  String get cancelReasonWrongAddress => 'Вхід на адресу Wrong';
+  String get cancelReasonWrongAddress => 'Введено неправильну адресу';
 
   @override
   String get cancelReasonChangedMind => 'Змінений мій розум';
@@ -2903,7 +2902,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get profilePhoto => 'Веб-камера';
 
   @override
-  String get uploadPhoto => 'Завантажити Photo';
+  String get uploadPhoto => 'Завантажити фото';
 
   @override
   String get uploadDrivingLicense => 'Завантаження водіння ліцензія';
@@ -3272,7 +3271,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get improvingAccuracy => 'Покращення точності розташування...';
 
   @override
-  String get retryLocation => 'птиця';
+  String get retryLocation => 'Повторити';
 
   @override
   String get retryNow => 'Віджети зараз';
@@ -3618,7 +3617,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get faqAnswer4 =>
-      'Перейти до розділу Wallet з меню бічних барів і натисніть кнопку Top Up. Виберіть бажаний спосіб оплати і введіть суму. Ваш баланс буде оновлено миттєво після успішної оплати.';
+      'Перейдіть до розділу «Гаманець» у бічному меню і натисніть «Поповнити». Виберіть бажаний спосіб оплати та введіть суму. Баланс оновиться одразу після успішної оплати.';
 
   @override
   String get faqQuestion5 => 'Як звернутися до служби підтримки?';
@@ -3892,7 +3891,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get somethingWentWrong =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get locationPermissionRequired => 'Дозвіл на локацію обов\'язково';
@@ -5036,7 +5035,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get verificationDecisionFailed =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз.';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз.';
 
   @override
   String get idCard => 'Національне посвідчення';
@@ -6145,7 +6144,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get nameLabel => 'Ім\'я';
 
   @override
-  String get retryLabel => 'птиця';
+  String get retryLabel => 'Повторити';
 
   @override
   String failedToIssueSanction(Object error) {
@@ -7830,6 +7829,9 @@ class AppLocalizationsUk extends AppLocalizations {
   String get pickLocationOnMap => 'Виберіть Exact Місцезнаходження на мапі';
 
   @override
+  String get pickLocationOnMapCompact => 'Виберіть місце';
+
+  @override
   String get exactLocationRequired =>
       'Підберіть своє точне розташування на карті, щоб кур\'єр міг знайти вас.';
 
@@ -7844,13 +7846,24 @@ class AppLocalizationsUk extends AppLocalizations {
       'блокування на високоточні супутникові сигнали …';
 
   @override
+  String get acquiringLocationCompact => 'Визначаємо місце…';
+
+  @override
   String gpsLockedWithinMeters(String meters) {
     return 'Високоточний GPS-фіксатор (±$metersм)';
   }
 
   @override
+  String gpsAccuracyCompact(String meters) {
+    return 'Точність ±$meters м';
+  }
+
+  @override
   String get dragMapToRefineLocation =>
       'Перемістіть карту, щоб розмістити шпильку на вашому точному дверцят';
+
+  @override
+  String get dragMapToRefineLocationCompact => 'Перетягніть, щоб вибрати';
 
   @override
   String get confirmSelectedLocation => 'Підтвердження Exact Місцезнаходження';
@@ -7903,7 +7916,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get liveDeliveryMapTitle => 'Живий маршрут та Карта клієнтів';
 
   @override
-  String get pickupPointLabel => 'Пікап Точка (Store)';
+  String get pickupPointLabel => 'Пункт видачі (магазин)';
 
   @override
   String get dropoffPointLabel => 'Точка скидання (Customer)';
@@ -8056,7 +8069,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uploadStoreLogo => 'Логотип ВТС';
 
   @override
-  String get uploadStoreCover => 'Завантажити Cover Photo';
+  String get uploadStoreCover => 'Завантажити обкладинку';
 
   @override
   String get storeCategoryLabel => 'Магазин / Категорії послуг';
@@ -8611,7 +8624,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get checkoutWalletNotAvailable =>
-      'Плата за Wallet ще не доступна. Будь ласка, оплачуйте готівку на доставку.';
+      'Оплата з гаманця ще недоступна. Будь ласка, сплачуйте готівкою при доставці.';
 
   @override
   String get checkoutCardNotAvailable =>
@@ -9129,7 +9142,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get appInvitationDownloadFailed =>
-      'Не вдалося запустити. Перевірити підключення та встановлення дозволу, потім птиця.';
+      'Не вдалося запустити завантаження. Перевірте з’єднання та дозвіл на встановлення, потім повторіть.';
 
   @override
   String get appInvitationsFooter =>
@@ -9239,7 +9252,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get cashCollectionStateError =>
-      'Чи не завантажувати стан збору. Перевірити з\'єднання і птицю.';
+      'Не вдалося завантажити стан збору. Перевірте з’єднання та повторіть.';
 
   @override
   String get driverReviewHint => 'Напишіть відгук кур\'єра (необов\'язково)';
@@ -9610,7 +9623,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get refundReasonMissingItem => 'Відсутні товари';
 
   @override
-  String get refundReasonWrongItem => 'Wrong товар';
+  String get refundReasonWrongItem => 'Неправильний товар';
 
   @override
   String get refundReasonQuality => 'Проблема якості';
@@ -11212,7 +11225,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get problemRadarWhereCashCollection => 'Доставка: збір готівки';
 
   @override
-  String get problemRadarWhereTopupReview => 'Wallet: огляд вершини';
+  String get problemRadarWhereTopupReview => 'Гаманець: перевірка поповнення';
 
   @override
   String get problemRadarWhereDriverDelay => 'Доставка: затримка водія';
@@ -11645,7 +11658,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get podViewPhoto => 'Перегляд доставки фото';
 
   @override
-  String get podReadError => 'Дозволити доставку не можна. птиця.';
+  String get podReadError => 'Підтвердження доставки недоступне. Повторіть.';
 
   @override
   String get podPhotoError =>
@@ -12913,7 +12926,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get insSomethingWentWrongTryAgain =>
-      'Хтось пішов неправильно. Спробуйте ще раз.';
+      'Щось пішло не так. Спробуйте ще раз.';
 
   @override
   String get insCaptain => 'Кур\'єр';
@@ -13649,6 +13662,9 @@ class AppLocalizationsUk extends AppLocalizations {
       'Останнє оновлення не вдалося. Що ви бачите, це останнє успішне читання.';
 
   @override
+  String get supplyReceiptsAmountUnspecified => 'Не визначено';
+
+  @override
   String get supplyReceiptsPayerCounter => 'Касира';
 
   @override
@@ -13701,7 +13717,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get remittanceExtFailed =>
-      'Хтось пішов неправильно і запит не був здійснений. птиця.';
+      'Щось пішло не так, і запит не виконано. Повторіть.';
 
   @override
   String remittanceDueOverdue(String due) {
@@ -14049,8 +14065,7 @@ class AppLocalizationsUk extends AppLocalizations {
       'Тільки власник магазину може подати доказ';
 
   @override
-  String get pharmacyLicenseFailed =>
-      'Хтось пішов неправильно. Спробуйте ще раз';
+  String get pharmacyLicenseFailed => 'Щось пішло не так. Спробуйте ще раз';
 
   @override
   String get pharmacyLicenseAdminTitle => 'Ліцензії фармації';
@@ -14103,7 +14118,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get pharmacyLicenseAdminFailed =>
-      'Хтось пішов неправильно. Спробуйте ще раз';
+      'Щось пішло не так. Спробуйте ще раз';
 
   @override
   String get pharmacyLicenseAdminVersionChanged =>
@@ -14338,7 +14353,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get mpCodeGenericError =>
-      'Хтось пішов неправильно. Будь ласка, спробуйте ще раз';
+      'Щось пішло не так. Будь ласка, спробуйте ще раз';
 
   @override
   String get adminMerchantPenaltiesTitle => 'Merchant тонкий огляд';

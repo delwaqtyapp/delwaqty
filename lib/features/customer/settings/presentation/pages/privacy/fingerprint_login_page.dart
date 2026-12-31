@@ -199,10 +199,25 @@ class _FingerprintLoginPageState extends ConsumerState<FingerprintLoginPage> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final cs = context.colorScheme;
+    final titleScale = MediaQuery.textScalerOf(context)
+        .scale(1)
+        .clamp(1.0, 3.0)
+        .toDouble();
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.fingerprintLogin),
+        toolbarHeight: MediaQuery.sizeOf(context).width < 360
+            ? kToolbarHeight * titleScale + 36
+            : null,
+        title: Text(
+          l10n.fingerprintLogin,
+          maxLines: 3,
+          softWrap: true,
+          overflow: TextOverflow.visible,
+          style: context.textTheme.titleLarge?.copyWith(
+            fontWeight: FontWeight.w800,
+          ),
+        ),
         leading: IconButton(
           tooltip: l10n.back,
           icon: const Icon(Icons.arrow_back_rounded),

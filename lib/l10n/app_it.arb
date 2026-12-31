@@ -2591,10 +2591,12 @@
   "whatsappVerifiedSuccess": "Numero di telefono verificato tramite WhatsApp con successo!",
   "invalidOtpCode": "Codice di verifica non valido o scaduto.",
   "pickLocationOnMap": "Scegli la posizione esatta sulla mappa",
+  "pickLocationOnMapCompact": "Scegli la posizione",
   "exactLocationRequired": "Scegli la tua posizione esatta sulla mappa in modo che il corriere possa trovarti.",
   "pickOnMap": "Scegli sulla mappa",
   "smartGpsHighPrecision": "GPS intelligente ultra-preciso",
   "acquiringHighAccuracyGps": "Bloccaggio sul segnale satellitare ad alta precisione...",
+  "acquiringLocationCompact": "Cerco la posizione…",
   "gpsLockedWithinMeters": "GPS ad alta precisione bloccato (±{meters}m)",
   "@gpsLockedWithinMeters": {
     "placeholders": {
@@ -2603,7 +2605,16 @@
       }
     }
   },
+  "gpsAccuracyCompact": "Precisione ±{meters} m",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "Spostare la mappa per posizionare il perno a portata di mano",
+  "dragMapToRefineLocationCompact": "Trascina per scegliere",
   "confirmSelectedLocation": "Confermare la posizione esatta",
   "selectedAddressLabel": "Posizione selezionata",
   "useSmartGpsLocation": "Rileva la mia posizione Precisamente",

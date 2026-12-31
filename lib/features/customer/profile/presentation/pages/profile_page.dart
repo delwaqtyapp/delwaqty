@@ -59,6 +59,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? ref.watch(watchProfileUseCaseProvider(authUser.id))
         : null;
     final user = profileAsync?.value ?? authUser;
+    final heroOverlap = MediaQuery.sizeOf(context).width < 360
+        ? 0.0
+        : _heroOverlap;
 
     final page = Scaffold(
       body: ColoredBox(
@@ -89,7 +92,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   // content paints over the faded lower edge of the hero.
                   if (user != null) _buildHeader(context, user, l10n),
                   Transform.translate(
-                    offset: const Offset(0, -_heroOverlap),
+                    offset: Offset(0, -heroOverlap),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Column(
@@ -288,8 +291,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                       Flexible(
                         child: Text(
                           user.fullName ?? user.username ?? l10n.user,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          softWrap: true,
                           style: context.textTheme.titleLarge?.copyWith(
                             fontWeight: FontWeight.w800,
                             color: ink,

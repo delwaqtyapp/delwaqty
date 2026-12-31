@@ -2585,11 +2585,21 @@
   "whatsappVerifiedSuccess": "Phone number verified via WhatsApp successfully!",
   "invalidOtpCode": "Invalid or expired verification code.",
   "pickLocationOnMap": "Pick Exact Location on Map",
+  "pickLocationOnMapCompact": "Pick location",
   "exactLocationRequired": "Pick your exact location on the map so the courier can find you.",
   "pickOnMap": "Pick on map",
   "smartGpsHighPrecision": "Ultra-Precise Smart GPS",
   "acquiringHighAccuracyGps": "Locking onto high-precision satellite signal…",
+  "acquiringLocationCompact": "Finding location",
   "gpsLockedWithinMeters": "High-accuracy GPS locked (±{meters}m)",
+  "gpsAccuracyCompact": "±{meters}m accuracy",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "@gpsLockedWithinMeters": {
     "placeholders": {
       "meters": {
@@ -2598,6 +2608,7 @@
     }
   },
   "dragMapToRefineLocation": "Move the map to place the pin at your exact doorstep",
+  "dragMapToRefineLocationCompact": "Drag the map to choose the location",
   "confirmSelectedLocation": "Confirm Exact Location",
   "selectedAddressLabel": "Selected Location",
   "useSmartGpsLocation": "Detect My Location Precisely",

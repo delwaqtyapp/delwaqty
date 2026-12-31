@@ -30,6 +30,9 @@ Future<void> _loadCairo() async {
   await loader.load();
 }
 
+// Widget tests don't register Geolocator. `_determinePosition` catches its
+// MissingPluginException and returns null; the map-picker layout tests below use
+// the debug map placeholder and assert UI geometry, not native GPS behavior.
 class _NoLocation extends UserLocationNotifier {
   @override
   Future<UserLocation?> build() async => null;
@@ -68,8 +71,8 @@ Widget _app(
   );
 }
 
-void _smallScreen(WidgetTester tester) {
-  tester.view.physicalSize = const Size(320, 568);
+void _smallScreen(WidgetTester tester, {Size size = const Size(320, 568)}) {
+  tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
 }
@@ -111,6 +114,79 @@ void _forceResolvedGps() {
   SmartMapPickerSheet.debugLockingGps = false;
   SmartMapPickerSheet.debugAccuracyMeters = 12.4;
   SmartMapPickerSheet.debugResolvedAddress = 'وسط البلد، القاهرة';
+}
+
+void _expectMapPickerScrollCue(WidgetTester tester) {
+  final scrollbarFinder = find.byType(Scrollbar).first;
+  final scrollableFinder = find
+      .descendant(of: scrollbarFinder, matching: find.byType(Scrollable))
+      .first;
+  final position = tester.state<ScrollableState>(scrollableFinder).position;
+  final hasOverflow = position.maxScrollExtent > 0;
+  final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
+  expect(scrollbar.thumbVisibility, hasOverflow);
+  expect(scrollbar.trackVisibility, hasOverflow);
+  expect(scrollbar.thickness, 8);
+}
+
+void _expectMapPickerMapUsable(WidgetTester tester) {
+  final mapRect = tester.getRect(find.byKey(_mapKey));
+  final scrollableFinder = find.byType(Scrollable).first;
+  final scrollViewport = tester.getRect(scrollableFinder);
+  expect(mapRect.height, greaterThanOrEqualTo(568 * 0.47));
+  expect(mapRect.top, greaterThanOrEqualTo(scrollViewport.top - 1));
+  expect(mapRect.bottom, lessThanOrEqualTo(scrollViewport.bottom + 1));
+  final statusRect = tester.getRect(
+    find.byKey(const Key('map-picker-compact-status')),
+  );
+  expect(statusRect.top, greaterThanOrEqualTo(mapRect.top));
+  expect(statusRect.bottom, lessThanOrEqualTo(mapRect.bottom));
+  expect(mapRect.height - statusRect.height, greaterThanOrEqualTo(568 * 0.4));
+}
+
+void _expectMapPickerVisibleMapFloor(
+  WidgetTester tester, {
+  double availableHeight = 568,
+}) {
+  final mapRect = tester.getRect(find.byKey(_mapKey));
+  final scrollableFinder = find.byType(Scrollable).first;
+  final viewport = tester.getRect(scrollableFinder);
+  final visibleTop = mapRect.top > viewport.top ? mapRect.top : viewport.top;
+  final visibleBottom = mapRect.bottom < viewport.bottom
+      ? mapRect.bottom
+      : viewport.bottom;
+  final statusRect = tester.getRect(
+    find.byKey(const Key('map-picker-compact-status')),
+  );
+  final visibleStatusTop = statusRect.top > visibleTop
+      ? statusRect.top
+      : visibleTop;
+  final visibleStatusBottom = statusRect.bottom < visibleBottom
+      ? statusRect.bottom
+      : visibleBottom;
+  final visibleStatusHeight = visibleStatusBottom > visibleStatusTop
+      ? visibleStatusBottom - visibleStatusTop
+      : 0.0;
+  expect(
+    visibleBottom - visibleTop - visibleStatusHeight,
+    greaterThanOrEqualTo(availableHeight * 0.4),
+  );
+}
+
+void _expectMapPickerEssentialCopyVisible(WidgetTester tester) {
+  final context = tester.element(find.byType(SmartMapPickerSheet));
+  final l10n = AppLocalizations.of(context);
+  final title = find.text(l10n.pickLocationOnMapCompact);
+  final instruction = find.text(l10n.dragMapToRefineLocationCompact);
+  expect(title, findsOneWidget);
+  expect(instruction, findsOneWidget);
+  final titleRect = tester.getRect(title);
+  final instructionRect = tester.getRect(instruction);
+  final mapRect = tester.getRect(find.byKey(_mapKey));
+  expect(titleRect.top, greaterThanOrEqualTo(0));
+  expect(titleRect.bottom, lessThanOrEqualTo(instructionRect.top));
+  expect(instructionRect.bottom, lessThan(mapRect.top));
+  expect(tester.widget<Text>(instruction).maxLines, isNull);
 }
 
 Future<void> _settle(WidgetTester tester) async {
@@ -201,7 +277,10 @@ void main() {
     expect(tester.takeException(), isNull);
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
-    expect(mapRect.height, greaterThan(120));
+    expect(mapRect.height, greaterThanOrEqualTo(568 * 0.47));
+    _expectMapPickerMapUsable(tester);
+    _expectMapPickerEssentialCopyVisible(tester);
+    _expectMapPickerScrollCue(tester);
 
     // GPS action stays inside the map's horizontal bounds...
     final fab = tester.getRect(find.byType(FloatingActionButton));
@@ -217,10 +296,12 @@ void main() {
     final pin = tester.getRect(find.byIcon(Icons.location_on_rounded));
     expect(pinZone.contains(pin.center), isTrue);
 
-    // The acquiring status is rendered OUTSIDE the map (slim strip below),
-    // not as a banner over the pin.
-    final strip = tester.getRect(find.byType(CircularProgressIndicator).first);
-    expect(strip.top, greaterThanOrEqualTo(mapRect.bottom - 1));
+    // The compact GPS status lives at the map's top edge, leaving the center
+    // pin and the remaining 40% viewport floor unobscured.
+    final status = tester.getRect(
+      find.byKey(const Key('map-picker-compact-status')),
+    );
+    expect(status.bottom, lessThanOrEqualTo(mapRect.top + 48));
 
     await expectLater(
       find.byType(SmartMapPickerSheet),
@@ -260,7 +341,29 @@ void main() {
     expect(settleError, isNull);
 
     final mapRect = tester.getRect(find.byKey(_mapKey));
-    expect(mapRect.height, greaterThan(120));
+    expect(mapRect.height, greaterThanOrEqualTo(568 * 0.47));
+    _expectMapPickerMapUsable(tester);
+    _expectMapPickerEssentialCopyVisible(tester);
+    _expectMapPickerScrollCue(tester);
+    final confirm = find.text(
+      AppLocalizations.of(tester.element(find.byType(SmartMapPickerSheet)))
+          .confirmSelectedLocation,
+    );
+    expect(confirm, findsOneWidget);
+    expect(
+      tester.getRect(confirm).bottom,
+      lessThanOrEqualTo(tester.view.physicalSize.height),
+    );
+    final confirmButton = find.ancestor(
+      of: confirm,
+      matching: find.byType(FilledButton),
+    );
+    final confirmTextRect = tester.getRect(confirm);
+    final confirmButtonRect = tester.getRect(confirmButton);
+    expect(confirmTextRect.top, greaterThanOrEqualTo(confirmButtonRect.top));
+    expect(confirmTextRect.bottom, lessThanOrEqualTo(confirmButtonRect.bottom));
+    expect(confirmButtonRect.height, 56);
+    expect(tester.widget<Text>(confirm).maxLines, isNull);
     final fab = tester.getRect(find.byType(FloatingActionButton));
     final pinZone = Rect.fromCenter(
       center: mapRect.center,
@@ -289,11 +392,32 @@ void main() {
       );
     }
     expect(kbError, isNull);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     final sheet = tester.getRect(find.byType(SmartMapPickerSheet));
     expect(sheet.bottom, lessThanOrEqualTo(568 - 240 + 1));
+    _expectMapPickerVisibleMapFloor(tester, availableHeight: 328);
+    final tightScrollbar = tester.widget<RawScrollbar>(
+      find.byKey(const Key('map-picker-tight-scrollbar')),
+    );
+    expect(tightScrollbar.thumbVisibility, isTrue);
+    expect(tightScrollbar.thumbColor, const Color(0xFF5B3DF0));
+    final tightScroll = find.byKey(const Key('map-picker-tight-scroll'));
+    final tightViewportRect = tester.getRect(tightScroll);
+    expect(
+      tester.getRect(confirmButton).bottom,
+      greaterThan(tightViewportRect.bottom),
+    );
     await expectLater(
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_keyboard_320_scale20.png'),
+    );
+    await tester.ensureVisible(confirmButton);
+    await tester.pump();
+    expect(
+      tester.getRect(confirmButton).bottom,
+      lessThanOrEqualTo(tightViewportRect.bottom),
     );
   });
 
@@ -326,19 +450,51 @@ void main() {
     }
     expect(settleError, isNull);
     final mapRect = tester.getRect(find.byKey(_mapKey));
-    expect(mapRect.height, greaterThan(120));
-    // Scroll the top region so the search results are actually painted in
-    // the golden (they start below the fold at 2.0 on 320px).
-    await tester.scrollUntilVisible(
-      find.text('ميدان التحرير'),
-      120,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.pump();
+    expect(mapRect.height, greaterThanOrEqualTo(568 * 0.47));
+    final resultsPage = find.byType(PageView).first;
+    expect(tester.getSize(resultsPage).height, 97);
     expect(find.text('ميدان التحرير'), findsOneWidget);
+    await tester.drag(resultsPage, const Offset(0, -97));
+    await tester.pumpAndSettle();
+    final secondTitle = find.text('برج القاهرة');
+    final secondSubtitle = find.text('الزمالك، القاهرة');
+    expect(secondTitle, findsOneWidget);
+    expect(secondSubtitle, findsOneWidget);
+    final resultViewport = tester.getRect(resultsPage);
+    for (final label in [secondTitle, secondSubtitle]) {
+      final labelRect = tester.getRect(label);
+      expect(labelRect.top, greaterThanOrEqualTo(resultViewport.top));
+      expect(labelRect.bottom, lessThanOrEqualTo(resultViewport.bottom));
+    }
+    _expectMapPickerVisibleMapFloor(tester);
     await expectLater(
       find.byType(SmartMapPickerSheet),
       matchesGoldenFile('goldens/map_picker_hits_320_scale20.png'),
+    );
+  });
+
+  testWidgets('map picker hides scroll cue when compact content fits', (
+    tester,
+  ) async {
+    _smallScreen(tester, size: const Size(320, 1000));
+    _useMapPlaceholder();
+    await tester.pumpWidget(
+      _app(
+        const Scaffold(
+          resizeToAvoidBottomInset: false,
+          body: SmartMapPickerSheet(),
+        ),
+        textScale: 2.0,
+        overrides: [userLocationProvider.overrideWith(_NoLocation.new)],
+      ),
+    );
+    await _settle(tester);
+    await tester.pump(const Duration(seconds: 21));
+    expect(tester.takeException(), isNull);
+    _expectMapPickerScrollCue(tester);
+    expect(
+      tester.widget<Scrollbar>(find.byType(Scrollbar).first).thumbVisibility,
+      isFalse,
     );
   });
 

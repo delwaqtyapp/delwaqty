@@ -2591,10 +2591,12 @@
   "whatsappVerifiedSuccess": "Telefonnummer erfolgreich über WhatsApp verifiziert!",
   "invalidOtpCode": "Ungültiger oder abgelaufener Bestätigungscode.",
   "pickLocationOnMap": "Wählen Sie den genauen Standort auf der Karte",
+  "pickLocationOnMapCompact": "Ort wählen",
   "exactLocationRequired": "Wählen Sie Ihren genauen Standort auf der Karte, damit der Kurier Sie finden kann.",
   "pickOnMap": "Pick auf der Karte",
   "smartGpsHighPrecision": "Ultrapräzises Smart GPS",
   "acquiringHighAccuracyGps": "Sperren auf hochpräzise Satellitensignal ...",
+  "acquiringLocationCompact": "Standortsuche läuft",
   "gpsLockedWithinMeters": "Hochgenaues GPS gesperrt (±{meters}m)",
   "@gpsLockedWithinMeters": {
     "placeholders": {
@@ -2603,7 +2605,16 @@
       }
     }
   },
+  "gpsAccuracyCompact": "Genauigkeit ±{meters} m",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "Bewegen Sie die Karte, um den Pin genau an Ihrer Haustür zu platzieren",
+  "dragMapToRefineLocationCompact": "Ziehen, um Ort zu wählen",
   "confirmSelectedLocation": "Bestätigen Sie genauen Standort",
   "selectedAddressLabel": "Ausgewählter Standort",
   "useSmartGpsLocation": "Meinen Standort genau erkennen",

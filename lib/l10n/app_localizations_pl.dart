@@ -7836,6 +7836,9 @@ class AppLocalizationsPl extends AppLocalizations {
   String get pickLocationOnMap => 'Wybierz dokładną lokalizację na mapie';
 
   @override
+  String get pickLocationOnMapCompact => 'Wybierz miejsce';
+
+  @override
   String get exactLocationRequired =>
       'Wybierz dokładną lokalizację na mapie, żeby kurier mógł cię znaleźć.';
 
@@ -7850,13 +7853,24 @@ class AppLocalizationsPl extends AppLocalizations {
       'Ustalanie pozycji GPS z wysoką dokładnością';
 
   @override
+  String get acquiringLocationCompact => 'Szukam lokalizacji…';
+
+  @override
   String gpsLockedWithinMeters(String meters) {
     return 'GPS o wysokiej dokładności zablokowany (±$meters m)';
   }
 
   @override
+  String gpsAccuracyCompact(String meters) {
+    return 'Dokładność ±$meters m';
+  }
+
+  @override
   String get dragMapToRefineLocation =>
       'Przesuń mapę, aby umieścić zawleczkę na twoim progu.';
+
+  @override
+  String get dragMapToRefineLocationCompact => 'Przeciągnij, by wybrać';
 
   @override
   String get confirmSelectedLocation => 'Potwierdź dokładne położenie';

@@ -2591,10 +2591,12 @@
   "whatsappVerifiedSuccess": "Успешно проверяем номер телефона через WhatsApp!",
   "invalidOtpCode": "Недействительный или просроченный код проверки.",
   "pickLocationOnMap": "Выберите точное местоположение на карте",
+  "pickLocationOnMapCompact": "Выберите место",
   "exactLocationRequired": "Выберите свое точное местоположение на карте, чтобы курьер мог найти вас.",
   "pickOnMap": "Выбрать на карте",
   "smartGpsHighPrecision": "Ультраточный Smart GPS",
   "acquiringHighAccuracyGps": "Привязка к высокоточному спутниковому сигналу",
+  "acquiringLocationCompact": "Определяем место…",
   "gpsLockedWithinMeters": "Высокоточный GPS заблокирован (±{meters}m)",
   "@gpsLockedWithinMeters": {
     "placeholders": {
@@ -2603,7 +2605,16 @@
       }
     }
   },
+  "gpsAccuracyCompact": "Точность ±{meters} м",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "Переместите карту, чтобы разместить булавку у вашего точного порога",
+  "dragMapToRefineLocationCompact": "Перетащите для выбора",
   "confirmSelectedLocation": "Подтвердить точное местоположение",
   "selectedAddressLabel": "Выбранное местоположение",
   "useSmartGpsLocation": "Определите мое местоположение точно",

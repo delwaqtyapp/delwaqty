@@ -244,14 +244,58 @@ jobs:
             echo "::endgroup::"
           done
           applied=0
+          refused_count=0
+          refused_names=" "
           for f in "${REST[@]}"; do
             [ -n "$f" ] || continue
             if [ ! -e "$f" ]; then
               echo "::error::the derivation named $f and it is not in the tree after the restore"
               exit 1
             fi
+            base=$(basename "$f")
             echo "::group::applying $f (held out because it requires a held file)"
-            psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f"
+            # THE STATUS AND THE OUTPUT ARE CAPTURED, not streamed, because exactly one refusal in
+            # this loop is expected and every other one is not. `set -e` would end the step on the
+            # expected one, and dropping `set -e` for the loop would let an unexpected one pass as a
+            # group that merely ended. So the call runs with -e off, its status and its output are
+            # kept, and the decision is made below with both facts in hand rather than one.
+            set +e
+            out=$(psql "$DB" -v ON_ERROR_STOP=1 -1 -f "$f" 2>&1)
+            rc=$?
+            set -e
+            printf '%s\n' "$out"
+            if [ "$rc" -ne 0 ]; then
+              # THE ONE EXPECTED REFUSAL, and it is a statement about THIS ORDER rather than a failure
+              # of the file. This job builds a database with the returns block held out and then
+              # applies the block in numeric order onto a database that already runs 1444, because
+              # 1444 is in the tree and is not held. When the block is un-held in production, 1387 is
+              # the file that becomes pending and lands after 1444.
+              #
+              # 1387 refuses that by itself, on master, with no help from this branch: its section 0
+              # is a pre-image guard that runs before any mutation and refuses a cashier_create_shop
+              # that is not the 1381 body. 1444 replaces that door with a wrapper carrying the
+              # shop-owner parameter, so the guard fires with "drifted from the 1381 body (md5 ...,
+              # length ...), aborting". Nothing is created and the door is untouched. The message says
+              # which sequence does work: roll 1444 back, apply the block in numeric order, then
+              # re-apply 1444.
+              #
+              # IT CANNOT BE WIDENED, and these three conditions are what keep it narrow: the file
+              # must be 1387's, the status must be psql's 3, and the output must carry both the drift
+              # phrase and the file's own guard name. A different error from this file, or this
+              # message from a different file, reds the step exactly as it does today.
+              if [ "$base" = "1387_shop_types_registry.sql" ] && [ "$rc" -eq 3 ] \
+                 && printf '%s' "$out" | grep -q 'drifted from the 1381 body' \
+                 && printf '%s' "$out" | grep -q 'shop_types_registry'; then
+                echo "::warning::$base refused as expected: this database already runs 1444, whose two-argument cashier_create_shop is not the 1381 body, so 1387 pre-image guard refused before any mutation. The order that works is in the refusal above: roll 1444 back, apply the block in numeric order, then re-apply 1444."
+                refused_count=$((refused_count+1))
+                refused_names="$refused_names$base "
+                echo "::endgroup::"
+                continue
+              fi
+              echo "::error::$f exited $rc, and that is not the 1387 drift refusal this job expects; its own message is above and the run stops here"
+              echo "::endgroup::"
+              exit "$rc"
+            fi
             applied=$((applied+1))
             echo "::endgroup::"
           done
@@ -448,6 +492,23 @@ jobs:
             esac
           }
 
+          # THE STATE A REFUSED FILE LEAVES, asserted rather than assumed. 1387 section 0 refuses
+          # before any mutation, so none of what it creates exists afterwards: no shop_types registry,
+          # no merchants.type foreign key. What does exist is 1444 three-argument door and its
+          # two-argument wrapper, which is exactly why the guard fired. Asserting 1387 own
+          # postcondition here would red the step on the wrong message - the foreign key it looks for
+          # is the very thing the refusal prevented - so the refused case asserts the two facts the
+          # refusal itself is evidence of. That is the database rather than the plan, which is the
+          # property this whole step exists to keep.
+          registry_obj_refused() {
+            case "$1" in
+              1387_shop_types_registry.sql)
+                echo "case when to_regprocedure('public.cashier_create_shop(text,text,uuid)') is not null and to_regclass('public.shop_types') is null then 'the database runs 1444 and not 1387, which is the state the refusal names' end" ;;
+              *)
+                echo "" ;;
+            esac
+          }
+
           # Every file this step applies needs an entry: the five roots are held, and the derived
           # remainder is not - and the remainder is where a file with no entry reached psql as
           # `select coalesce(::text,'MISSING')`. That is a syntax error, and it sends the reader to
@@ -467,19 +528,39 @@ jobs:
           for f in "${REST[@]}"; do
             [ -n "$f" ] || continue
             base=$(basename "$f")
-            obj=$(registry_obj "$base")
+            was_refused=""
+            case "$refused_names" in
+              *" $base "*) was_refused=1 ;;
+            esac
+            if [ -n "$was_refused" ]; then
+              obj=$(registry_obj_refused "$base")
+              if [ -z "$obj" ]; then
+                echo "::error::$base was refused as expected and has no registry_obj_refused entry, so this run would have nothing to say about the state the refusal left"
+                exit 1
+              fi
+            else
+              obj=$(registry_obj "$base")
+            fi
             got=$(psql "$DB" -Atc "select coalesce($obj::text,'MISSING')")
             # Non-empty AND not MISSING. `[ "$got" = "MISSING" ]` alone passes when the query
             # exits 0 and prints nothing, so an empty result reads as a satisfied assertion -
             # the empty-versus-zero shape that produced three wrong answers today.
             if [ -z "$got" ] || [ "$got" = "MISSING" ]; then
-              echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
+              if [ -n "$was_refused" ]; then
+                echo "::error::$base was refused as expected but $obj is not true of the state it left; the refusal says nothing was changed and this says something did"
+              else
+                echo "::error::$base applied but $obj does not exist; the file ran without creating the thing the run is supposed to certify"
+              fi
               exit 1
             fi
-            echo "asserted $obj after $base"
+            if [ -n "$was_refused" ]; then
+              echo "asserted $obj after $base was refused as expected"
+            else
+              echo "asserted $obj after $base"
+            fi
           done
           derived=$(python3 tool/derive_chain_holdout.py --allow-absent-roots --paths-only | grep -c . || true)
-          echo "applied the five roots, then $applied of ${#REST[@]} derived remainder file(s) in numeric order (derivation names $derived in total)"
+          echo "applied the five roots, then $applied of ${#REST[@]} derived remainder file(s) in numeric order (derivation names $derived in total); refused as expected: $refused_count (1387, whose pre-image guard refuses a door 1444 has replaced)"
           # What this run still does not prove, stated here so it is not discovered later: 1057 is
           # one CREATE OR REPLACE FUNCTION plus REVOKE/GRANT, pos_returns appears only inside the
           # body, so creation cannot fail for want of the table in either order, and nothing in

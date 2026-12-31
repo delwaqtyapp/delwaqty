@@ -35,6 +35,7 @@ the file has.
 
 import argparse
 import ast
+import os
 import shlex
 import subprocess
 import re
@@ -256,6 +257,146 @@ def check_required_context_jobs(path, out=sys.stdout):
     return problems
 
 
+UNGATED_STEP = "Assert counts never fall below the baseline"
+# A condition is narrowed by naming a dependency, an output, the event, or the event
+# payload. Kept as a list so the failure message can say which one it saw.
+NARROWING_TOKENS = ("needs.", "outputs.", "event_name", "github.event")
+
+
+def _normalise_condition(raw):
+    """The `if:` value with its `${{ }}` wrapper and every space removed."""
+    text = raw.strip()
+    if text.startswith("if:"):
+        text = text[3:].strip()
+    if text.startswith("${{") and text.endswith("}}"):
+        text = text[3:-2]
+    return re.sub(r"\s+", "", text)
+
+
+def check_ungated_tree_checks(path, out=sys.stdout):
+    """A check that reads files and needs no database must not be gated on the DB detector.
+
+    The assert-count gate was first written with `if: needs.changes.outputs.db != 'false'`,
+    which meant a diff touching only tool/ never ran it - and the file that gate protects is
+    a tool script. A condition like that is invisible in review, so it is checked here.
+
+    Four ways this gate comes back, all checked:
+      * the condition is exactly `always()`. A first version of this check passed anything
+        containing the substring, and `always() && needs.changes.outputs.db != 'false'`
+        contains it - nobody re-adds a gate without keeping the always() that was there to
+        fix it, so the conjunction, not the bare condition, is the shape that returns.
+      * `continue-on-error: true` beside an untouched `always()` leaves the gate on the page
+        and off the build: the step runs, fails, and the job is still green.
+      * the owning job's own `if:` is held to the same exact test. A step-level `always()`
+        does not survive its job being skipped, so gating the job disables the step just as
+        completely - and reading only the step's block would call that green.
+      * the step is present at all. A workflow without it reports counts and enforces none.
+    """
+    path = Path(path)
+    if not path.exists():
+        return 0
+    text = path.read_text(encoding="utf-8")
+    problems = 0
+    index = text.find("- name: " + UNGATED_STEP)
+    if index < 0:
+        print(
+            "%s: the step %r is not in this workflow. It is the gate that stops an "
+            "assert-mode test file losing its assertions silently; a workflow without it "
+            "reports counts and enforces none." % (str(path), UNGATED_STEP),
+            file=out,
+        )
+        return 1
+    # The step's own lines run to the next step at the same indentation.
+    block = text[index:]
+    nxt = block.find("\n      - name: ", 1)
+    if nxt > 0:
+        block = block[:nxt]
+    guards = [line.strip() for line in block.splitlines() if line.strip().startswith("if:")]
+    if guards:
+        problems += _narrowed_condition(
+            path, "the step %r" % UNGATED_STEP, guards[0],
+            "It reads files and needs no database, so a diff that touches only tool/ "
+            "would skip the one check that protects the tool.", out,
+        )
+    # unconditional is the strongest form; with no if: there is nothing to narrow
+
+    # the step runs and fails, and the job is still green
+    for line in block.splitlines():
+        if line.strip().startswith("continue-on-error:"):
+            value = _normalise_condition(line.strip()[len("continue-on-error:"):])
+            if value not in ("false", ""):
+                print(
+                    "%s: the step %r carries %r. The check runs, fails, and the job is "
+                    "still green - the gate is on the page and off the build."
+                    % (str(path), UNGATED_STEP, line.strip()),
+                    file=out,
+                )
+                problems += 1
+            break
+
+    # a step-level always() does not survive a skipped job
+    job_if = _owning_job_if(text, index)
+    if job_if is not None:
+        problems += _narrowed_condition(
+            path, "the job that owns the step %r" % UNGATED_STEP, job_if,
+            "A step-level always() does not survive its job being skipped, so a gated job "
+            "disables this step as completely as a gated step would.", out,
+        )
+    return problems
+
+
+def _narrowed_condition(path, what, raw, why, out):
+    """1 when the condition is not exactly always(), 0 when it is."""
+    condition = _normalise_condition(raw)
+    if condition == "always()":
+        return 0
+    narrowing = [token for token in NARROWING_TOKENS if token in condition]
+    print(
+        "%s: %s is gated on %r. %s The condition must be exactly always(); %s"
+        % (
+            str(path),
+            what,
+            raw,
+            why,
+            "this one narrows it with %s" % ", ".join(narrowing)
+            if narrowing
+            else "this one is not always() at all",
+        ),
+        file=out,
+    )
+    return 1
+
+
+def _owning_job_if(text, step_index):
+    """The `if:` of the job that contains step_index, or None when that job has none."""
+    section = re.search(r"^jobs:\s*$", text, re.M)
+    if not section:
+        return None
+    body_start = section.end()
+    after = re.search(r"^\S", text[body_start:], re.M)
+    body_end = body_start + after.start() if after else len(text)
+    if not (body_start <= step_index < body_end):
+        return None
+    jobs = list(re.finditer(r"^  ([A-Za-z0-9_.-]+):\s*$", text[body_start:body_end], re.M))
+    start = None
+    for m in jobs:
+        if body_start + m.start() < step_index:
+            start = body_start + m.start()
+        else:
+            break
+    if start is None:
+        return None
+    end = body_end
+    for m in jobs:
+        if body_start + m.start() > start:
+            end = body_start + m.start()
+            break
+    for line in text[start:end].splitlines():
+        if re.match(r"^    if:", line):
+            return line.strip()
+    return None
+
+
 def run(workflow_dir=".github/workflows", out=sys.stdout):
     problems = 0
     files = sorted(Path(workflow_dir).glob("*.yml")) + sorted(
@@ -272,6 +413,7 @@ def run(workflow_dir=".github/workflows", out=sys.stdout):
         problems += check_workflow(path, out=out)
         if path.name == "ci.yml":
             problems += check_required_context_jobs(path, out=out)
+            problems += check_ungated_tree_checks(path, out=out)
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -367,6 +509,68 @@ def self_test():
                 print("self-test FAIL: a required-context job without always() passed (%s)"
                       % (condition or "no if at all"))
                 return 1
+    # ---- the ungated tree check: gated on the DB detector is a hole, always() is not
+    def _wf(body):
+        fd, name = tempfile.mkstemp(suffix=".yml")
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(body)
+        return name
+
+    def _silent(fn, *a):
+        buf = io.StringIO()
+        rc = fn(*a, out=buf)
+        return rc
+
+    good = _wf("      - name: " + UNGATED_STEP + "\n        if: ${{ always() }}\n        run: true\n")
+    bad = _wf("      - name: " + UNGATED_STEP + "\n        if: ${{ needs.changes.outputs.db != 'false' }}\n        run: true\n")
+    none = _wf("      - name: something else\n        run: true\n")
+    bare = _wf("      - name: " + UNGATED_STEP + "\n        if: always()\n        run: true\n")
+    conjunction = _wf(
+        "      - name: " + UNGATED_STEP
+        + "\n        if: ${{ always() && needs.changes.outputs.db != 'false' }}\n        run: true\n"
+    )
+    event = _wf(
+        "      - name: " + UNGATED_STEP
+        + "\n        if: ${{ always() && github.event_name == 'push' }}\n        run: true\n"
+    )
+    soft = _wf(
+        "      - name: " + UNGATED_STEP
+        + "\n        if: ${{ always() }}\n        continue-on-error: true\n        run: true\n"
+    )
+    job_gated = _wf(
+        "jobs:\n  pgtap:\n    if: ${{ needs.changes.outputs.db != 'false' }}\n"
+        "    steps:\n      - name: " + UNGATED_STEP
+        + "\n        if: ${{ always() }}\n        run: true\n"
+    )
+    job_always = _wf(
+        "jobs:\n  pgtap:\n    if: ${{ always() }}\n"
+        "    steps:\n      - name: " + UNGATED_STEP
+        + "\n        if: ${{ always() }}\n        run: true\n"
+    )
+    checks = [
+        ("always() passes", _silent(check_ungated_tree_checks, good), 0),
+        ("always() without the wrapper passes", _silent(check_ungated_tree_checks, bare), 0),
+        ("db-gated fails", _silent(check_ungated_tree_checks, bad), 1),
+        ("missing step fails", _silent(check_ungated_tree_checks, none), 1),
+        # the substring check this replaced passed both of these
+        ("always() && the db detector fails", _silent(check_ungated_tree_checks, conjunction), 1),
+        ("always() && an event filter fails", _silent(check_ungated_tree_checks, event), 1),
+        # the gate on the page and off the build
+        ("continue-on-error: true fails", _silent(check_ungated_tree_checks, soft), 1),
+        # a step-level always() does not survive a skipped job
+        ("a db-gated owning job fails", _silent(check_ungated_tree_checks, job_gated), 1),
+        ("an always() owning job passes", _silent(check_ungated_tree_checks, job_always), 0),
+    ]
+    for label, got, want in checks:
+        if got != want:
+            print("self-test FAIL: %s (got %d, want %d)" % (label, got, want))
+            failures += 1
+        else:
+            print("self-test ok: %s" % label)
+        total += 1
+    for f in (good, bad, none, bare, conjunction, event, soft, job_gated, job_always):
+        os.unlink(f)
+
     print("self-test: %d cases ok" % total)
     return 0
 

@@ -10,6 +10,16 @@
 # reddens under a mutant for a reason adjacent to the rule the mutant disables, where naming it would
 # say the line holds a case it does not hold.
 #
+# FIRST USE, 2026-12-31, AND WHY IT IS ONE CAUSE RATHER THAN SEVEN. no_master_revert reddens rp19,
+# rp20, rp21, rp22, rp24, rp25 and rp26. restore_refusal() has one caller - inside revert_refusal(),
+# whose first line is the no_master_revert short-circuit - so that mutant does not reach the route
+# through the refusal: it removes the container the whole route runs inside, and every sentence
+# restore_refusal() prints goes with it. The subject of those seven cases is the restore route's
+# manifest and digest evidence, which no_master_revert does not disable, so naming them on that line
+# would say it disables something it does not. This is growth, which the paragraph below calls the
+# failure case. It is here because the alternative was a line that says something false about
+# itself, and because each entry is checkable: the case reddens under that mutant or the run fails.
+#
 # IT IS A RATCHET, NOT A RECORD. An entry that stops reddening fails the run, so the list can only
 # shrink without someone deliberately editing it in the same diff as the change that made the entry
 # stale. Growing it is the failure case: a new entry is a rule that became load-bearing for a case
@@ -22,7 +32,16 @@
 # 694-entry allowlist - so the four conditions in mutations() are the shape that survives contact with
 # a hurry: a named case not red, an empty red set, an unclaimed red, and a stale entry.
 #
-# EMPTY TODAY, AND THAT IS THE MEASUREMENT. Every red the 2026-12-20 and 2026-12-21 sweeps produced
-# is named on its mutate line. The 53-mutant sweep on this change is what proves no red is left
-# unclaimed; an entry appears here only when that run, or a later one, finds a red that naming would
-# misdescribe.
+# AN ENTRY APPEARS HERE ONLY WHEN A RUN FINDS A RED THAT NAMING WOULD MISDESCRIBE. Every red the
+# 2026-12-20 and 2026-12-21 sweeps produced is named on its mutate line, and the 53-mutant sweep on
+# this change is what proved none was left unclaimed. The seven entries below arrived with #2326 on
+# 2026-12-31; each one names the mutant and the case it reddens, so the next reader can reproduce the
+# claim instead of trusting it, and the run fails the moment one stops reddening.
+
+no_master_revert rp19
+no_master_revert rp20
+no_master_revert rp21
+no_master_revert rp22
+no_master_revert rp24
+no_master_revert rp25
+no_master_revert rp26

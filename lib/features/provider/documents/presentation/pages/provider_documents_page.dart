@@ -3,6 +3,8 @@ import 'package:delwaqty/core/extensions/context_extensions.dart'
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:delwaqty/shared/widgets/genie_art.dart';
+import 'package:delwaqty/shared/widgets/error_state.dart';
+import 'package:delwaqty/shared/widgets/inline_retry_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:delwaqty/l10n/app_localizations.dart';
 
@@ -22,6 +24,11 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
   bool _busy = false;
   String? _busyKey;
   String? _error;
+
+  /// The action that failed, so the notice under the list can offer the app's
+  /// retry verb instead of a sentence with nothing to press. Set with [_error]
+  /// and cleared with it.
+  VoidCallback? _retry;
   String? _viewUrl;
 
   Future<void> _upload(String docType, String label) async {
@@ -34,6 +41,7 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
       _busy = true;
       _busyKey = docType;
       _error = null;
+      _retry = null;
     });
     try {
       final bytes = await file.readAsBytes();
@@ -50,7 +58,12 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
         );
       }
     } catch (e) {
-      if (mounted) setState(() => _error = appErrorText(context, e));
+      if (mounted) {
+        setState(() {
+          _error = appErrorText(context, e);
+          _retry = () => _upload(docType, label);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -84,6 +97,7 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
       _busy = true;
       _busyKey = docType;
       _error = null;
+      _retry = null;
     });
     try {
       await ref
@@ -96,7 +110,12 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
         ).showTrackedSnackBar(SnackBar(content: Text(l10n.docRemoved(label))));
       }
     } catch (e) {
-      if (mounted) setState(() => _error = appErrorText(context, e));
+      if (mounted) {
+        setState(() {
+          _error = appErrorText(context, e);
+          _retry = () => _delete(docType, label);
+        });
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -109,7 +128,12 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
           .getDocumentUrl(path);
       if (mounted) setState(() => _viewUrl = url);
     } catch (e) {
-      if (mounted) setState(() => _error = appErrorText(context, e));
+      if (mounted) {
+        setState(() {
+          _error = appErrorText(context, e);
+          _retry = () => _view(path);
+        });
+      }
     }
   }
 
@@ -149,33 +173,42 @@ class _ProviderDocumentsPageState extends ConsumerState<ProviderDocumentsPage> {
       body: state.when(
         loading: () =>
             const Center(child: GenieLoader(kind: GenieKind.loaderSpin)),
-        error: (e, _) => Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(appErrorText(context, e), textAlign: TextAlign.center),
-                const SizedBox(height: 12),
-                FilledButton.tonal(
-                  onPressed: () => ref.invalidate(providerDocumentsProvider),
-                  child: Text(l10n.retry),
-                ),
-              ],
-            ),
-          ),
+        // The shared state, not a hand-built column: the same failure on the
+        // merchant surface draws one shape, and a bare sentence with a button
+        // was this page's own version of it.
+        error: (e, _) => ErrorState(
+          art: GenieKind.error,
+          title: l10n.error,
+          message: appErrorText(context, e),
+          onRetry: () => ref.invalidate(providerDocumentsProvider),
+          retryLabel: l10n.retry,
         ),
         data: (docs) {
           final byType = {for (final d in docs) d['doc_type'] as String: d};
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              // An action failed - upload, replace, delete or opening a
+              // document - and the list is still on screen, so this is not the
+              // page's error state: the shared inline notice, the mapped
+              // sentence, and the app's own retry verb wired to the action that
+              // failed. It used to be one bare red line with no button and a
+              // raw Colors.red, which told a provider his upload failed and
+              // gave him nothing to do about it, on the surface that offers
+              // retry for every other failure.
               if (_error != null)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: Colors.red),
+                  child: InlineRetryNotice(
+                    message: _error!,
+                    onRetry: () {
+                      final retry = _retry;
+                      setState(() {
+                        _error = null;
+                        _retry = null;
+                      });
+                      retry?.call();
+                    },
                   ),
                 ),
               ...providerDocTypes.map((doc) {

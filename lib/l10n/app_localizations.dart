@@ -14802,6 +14802,12 @@ abstract class AppLocalizations {
   /// **'Pick Exact Location on Map'**
   String get pickLocationOnMap;
 
+  /// No description provided for @pickLocationOnMapCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick location'**
+  String get pickLocationOnMapCompact;
+
   /// No description provided for @exactLocationRequired.
   ///
   /// In en, this message translates to:
@@ -14826,17 +14832,35 @@ abstract class AppLocalizations {
   /// **'Locking onto high-precision satellite signal…'**
   String get acquiringHighAccuracyGps;
 
+  /// No description provided for @acquiringLocationCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Finding location'**
+  String get acquiringLocationCompact;
+
   /// No description provided for @gpsLockedWithinMeters.
   ///
   /// In en, this message translates to:
   /// **'High-accuracy GPS locked (±{meters}m)'**
   String gpsLockedWithinMeters(String meters);
 
+  /// No description provided for @gpsAccuracyCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'±{meters}m accuracy'**
+  String gpsAccuracyCompact(String meters);
+
   /// No description provided for @dragMapToRefineLocation.
   ///
   /// In en, this message translates to:
   /// **'Move the map to place the pin at your exact doorstep'**
   String get dragMapToRefineLocation;
+
+  /// No description provided for @dragMapToRefineLocationCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the map to choose the location'**
+  String get dragMapToRefineLocationCompact;
 
   /// No description provided for @confirmSelectedLocation.
   ///
@@ -24897,6 +24921,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The last refresh failed. What you see is the last successful read.'**
   String get supplyReceiptsRefreshFailed;
+
+  /// Shown when a receipt amount or a non-empty receipt total is not available from the server.
+  ///
+  /// In en, this message translates to:
+  /// **'Not specified'**
+  String get supplyReceiptsAmountUnspecified;
 
   /// No description provided for @supplyReceiptsPayerCounter.
   ///

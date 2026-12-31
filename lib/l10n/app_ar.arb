@@ -2538,12 +2538,23 @@
   "whatsappVerifiedSuccess": "رقمك اتأكد عن طريق واتساب!",
   "invalidOtpCode": "كود التفعيل غير صحيح أو منتهي الصلاحية.",
   "pickLocationOnMap": "تحديد الموقع الدقيق على الخريطة",
+  "pickLocationOnMapCompact": "اختار موقعك",
   "exactLocationRequired": "حدّد موقعك الدقيق على الخريطة عشان الكابتن يقدر يوصلك.",
   "pickOnMap": "حدّد على الخريطة",
   "smartGpsHighPrecision": "تحديد ذكي فائق الدقة (GPS)",
   "acquiringHighAccuracyGps": "بندوّر على إشارة أقمار صناعية دقيقة…",
+  "acquiringLocationCompact": "بنحمّل موقعك",
   "gpsLockedWithinMeters": "الموقع اتحدد بدقة (±{meters} متر)",
+  "gpsAccuracyCompact": "دقة ±{meters} متر",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "حرّك الخريطة عشان تحط العلامة قصاد بابك بالظبط",
+  "dragMapToRefineLocationCompact": "حرّك الخريطة عشان تحدد المكان",
   "confirmSelectedLocation": "تأكيد الموقع المحدد",
   "selectedAddressLabel": "العنوان المحدد",
   "useSmartGpsLocation": "تحديد موقعي الذكي بدقة عالية",
@@ -5373,6 +5384,7 @@
   "supplyReceiptsTotalMixed": "أكتر من عملة في الفترة دي، فمفيش إجمالي واحد.",
   "supplyReceiptsRangeFailed": "مقدرناش نحمّل إيصالات الفترة دي. ده مش معناه إن مفيش إيصالات.",
   "supplyReceiptsRefreshFailed": "آخر تحديث فشل. اللي ظاهر هو آخر قراءة ناجحة.",
+  "supplyReceiptsAmountUnspecified": "غير محدد",
   "supplyReceiptsPayerCounter": "كاشير",
   "supplyReceiptsCaptainName": "كابتن {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},

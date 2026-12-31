@@ -89,7 +89,7 @@
   "no": "Nie",
   "ok": "OK",
   "appName": "Delwaqty",
-  "share": "Udział",
+  "share": "Udostępnij",
   "appNameAr": "دلوقتي",
   "splashTagline": "Każda potrzeba. Jedna aplikacja.",
   "splashTaglineAlt": "Every need. One app.",
@@ -1185,7 +1185,7 @@
   "ppSection8Body": "Możemy aktualizować niniejszą Politykę Prywatności od czasu do czasu w celu odzwierciedlenia zmian w naszych praktykach lub wymogach prawnych. Informujemy Cię o wszelkich istotnych zmianach poprzez zamieszczenie zaktualizowanej polityki w aplikacji oraz poprzez e @-@ mail lub wciśnij zgłoszenie. Kontynuacja korzystania z usługi po zmianach oznacza akceptację zaktualizowanej polityki.",
   "helpSection": "Często zadawane pytania",
   "faqQuestion1": "Jak złożyć zamówienie?",
-  "faqAnswer1": "Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie, dodać przedmioty do karty, potwierdzić swoje addresse dostawy, i dotknij Place Order. Płacisz gotówką kurierowi za przesyłkę.",
+  "faqAnswer1": "Wystarczy przeglądać restauracje lub sklepy w pobliżu Ciebie, dodać przedmioty do koszyka, potwierdzić adres dostawy i nacisnąć „Złóż zamówienie”. Płacisz kurierowi gotówką przy dostawie.",
   "faqQuestion2": "Jak śledzić moje zamówienie?",
   "faqAnswer2": "Po potwierdzeniu zamówienia, można go śledzić w czasie rzeczywistym z tabeli Zamówienia. Zobaczysz lokalizację kierowcy, szacowany czas przyjazdu, i aktualizacje statusu na każdym etapie dostawie.",
   "faqQuestion3": "Jak zostać kurierem?",
@@ -2591,10 +2591,12 @@
   "whatsappVerifiedSuccess": "Numer telefonu zweryfikowany przez WhatsApp pomyślnie!",
   "invalidOtpCode": "Nieprawidłowy lub nieważny kod weryfikacji.",
   "pickLocationOnMap": "Wybierz dokładną lokalizację na mapie",
+  "pickLocationOnMapCompact": "Wybierz miejsce",
   "exactLocationRequired": "Wybierz dokładną lokalizację na mapie, żeby kurier mógł cię znaleźć.",
   "pickOnMap": "Wybierz na mapie",
   "smartGpsHighPrecision": "Ultra- Precyzyjne Smart GPS",
   "acquiringHighAccuracyGps": "Ustalanie pozycji GPS z wysoką dokładnością",
+  "acquiringLocationCompact": "Szukam lokalizacji…",
   "gpsLockedWithinMeters": "GPS o wysokiej dokładności zablokowany (±{meters} m)",
   "@gpsLockedWithinMeters": {
     "placeholders": {
@@ -2603,7 +2605,16 @@
       }
     }
   },
+  "gpsAccuracyCompact": "Dokładność ±{meters} m",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "dragMapToRefineLocation": "Przesuń mapę, aby umieścić zawleczkę na twoim progu.",
+  "dragMapToRefineLocationCompact": "Przeciągnij, by wybrać",
   "confirmSelectedLocation": "Potwierdź dokładne położenie",
   "selectedAddressLabel": "Wybrana lokalizacja",
   "useSmartGpsLocation": "Wykryj dokładnie moją lokalizację",
@@ -4274,8 +4285,8 @@
   "problemRadarWhereDriverDelay": "Realizacja: opóźnienie kierowcy",
   "problemRadarWherePush": "Powiadomienia: push",
   "problemRadarWherePayment": "Kontrola: płatność",
-  "problemRadarWhereVerifyOtp": "Login: sprawdzanie kodu",
-  "problemRadarWhereOtpSent": "Login: wysłany kod",
+  "problemRadarWhereVerifyOtp": "Logowanie: sprawdzanie kodu",
+  "problemRadarWhereOtpSent": "Logowanie: wysłany kod",
   "problemRadarNoRows": "Nic do pokazania dla tego znaku.",
   "problemRadarRef": "#{ref}",
   "@problemRadarRef": {
@@ -5976,6 +5987,7 @@
   "@supplyReceiptsRefreshFailed": {
     "description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."
   },
+  "supplyReceiptsAmountUnspecified": "Nie podano",
   "supplyReceiptsPayerCounter": "Kasjer",
   "supplyReceiptsCaptainName": "Kapitanie. {name}",
   "@supplyReceiptsCaptainName": {

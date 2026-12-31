@@ -2585,11 +2585,21 @@
   "whatsappVerifiedSuccess": "Phone number verified via WhatsApp successfully!",
   "invalidOtpCode": "Invalid or expired verification code.",
   "pickLocationOnMap": "Pick Exact Location on Map",
+  "pickLocationOnMapCompact": "Pick location",
   "exactLocationRequired": "Pick your exact location on the map so the courier can find you.",
   "pickOnMap": "Pick on map",
   "smartGpsHighPrecision": "Ultra-Precise Smart GPS",
   "acquiringHighAccuracyGps": "Locking onto high-precision satellite signal…",
+  "acquiringLocationCompact": "Finding location",
   "gpsLockedWithinMeters": "High-accuracy GPS locked (±{meters}m)",
+  "gpsAccuracyCompact": "±{meters}m accuracy",
+  "@gpsAccuracyCompact": {
+    "placeholders": {
+      "meters": {
+        "type": "String"
+      }
+    }
+  },
   "@gpsLockedWithinMeters": {
     "placeholders": {
       "meters": {
@@ -2598,6 +2608,7 @@
     }
   },
   "dragMapToRefineLocation": "Move the map to place the pin at your exact doorstep",
+  "dragMapToRefineLocationCompact": "Drag the map to choose the location",
   "confirmSelectedLocation": "Confirm Exact Location",
   "selectedAddressLabel": "Selected Location",
   "useSmartGpsLocation": "Detect My Location Precisely",
@@ -5699,6 +5710,8 @@
   "@supplyReceiptsRangeFailed": {"description": "The card could not read the chosen period, so it shows no rows and no total for it. Must not read as 'nothing was paid'."},
   "supplyReceiptsRefreshFailed": "The last refresh failed. What you see is the last successful read.",
   "@supplyReceiptsRefreshFailed": {"description": "A refresh of the range already on screen failed; the rows shown are the previous successful read."},
+  "supplyReceiptsAmountUnspecified": "Not specified",
+  "@supplyReceiptsAmountUnspecified": {"description": "Shown when a receipt amount or a non-empty receipt total is not available from the server."},
   "supplyReceiptsPayerCounter": "Cashier",
   "supplyReceiptsCaptainName": "Captain {name}",
   "@supplyReceiptsCaptainName": {"placeholders": {"name": {"type": "String"}}},

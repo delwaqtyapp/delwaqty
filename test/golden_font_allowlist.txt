@@ -23,7 +23,6 @@ test/features/commerce/presentation/driver_rating_bar_test.dart
 test/features/commerce/presentation/driver_rating_card_golden_test.dart
 test/features/customer/commerce/premium_merchant_card_test.dart
 test/features/customer/commerce/presentation/pages/merchant_store_share_golden_test.dart
-test/features/customer/commerce/presentation/widgets/glass_dialogs_golden_test.dart
 test/features/customer/commerce/presentation/widgets/product_card_320_golden_test.dart
 test/features/customer/home/home_body_golden_test.dart
 test/features/customer/home/home_header_pin_golden_test.dart

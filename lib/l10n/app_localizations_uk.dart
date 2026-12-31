@@ -2300,7 +2300,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get driverEnRoute => 'Кур’єр у дорозі';
 
   @override
-  String get cancelReasonWrongAddress => 'Вхід на адресу Wrong';
+  String get cancelReasonWrongAddress => 'Введено неправильну адресу';
 
   @override
   String get cancelReasonChangedMind => 'Змінений мій розум';
@@ -2903,7 +2903,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get profilePhoto => 'Веб-камера';
 
   @override
-  String get uploadPhoto => 'Завантажити Photo';
+  String get uploadPhoto => 'Завантажити фото';
 
   @override
   String get uploadDrivingLicense => 'Завантаження водіння ліцензія';
@@ -3618,7 +3618,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get faqAnswer4 =>
-      'Перейти до розділу Wallet з меню бічних барів і натисніть кнопку Top Up. Виберіть бажаний спосіб оплати і введіть суму. Ваш баланс буде оновлено миттєво після успішної оплати.';
+      'Перейдіть до розділу «Гаманець» у бічному меню і натисніть «Поповнити». Виберіть бажаний спосіб оплати та введіть суму. Баланс оновиться одразу після успішної оплати.';
 
   @override
   String get faqQuestion5 => 'Як звернутися до служби підтримки?';
@@ -7903,7 +7903,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get liveDeliveryMapTitle => 'Живий маршрут та Карта клієнтів';
 
   @override
-  String get pickupPointLabel => 'Пікап Точка (Store)';
+  String get pickupPointLabel => 'Пункт видачі (магазин)';
 
   @override
   String get dropoffPointLabel => 'Точка скидання (Customer)';
@@ -8056,7 +8056,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get uploadStoreLogo => 'Логотип ВТС';
 
   @override
-  String get uploadStoreCover => 'Завантажити Cover Photo';
+  String get uploadStoreCover => 'Завантажити обкладинку';
 
   @override
   String get storeCategoryLabel => 'Магазин / Категорії послуг';
@@ -8611,7 +8611,7 @@ class AppLocalizationsUk extends AppLocalizations {
 
   @override
   String get checkoutWalletNotAvailable =>
-      'Плата за Wallet ще не доступна. Будь ласка, оплачуйте готівку на доставку.';
+      'Оплата з гаманця ще недоступна. Будь ласка, сплачуйте готівкою при доставці.';
 
   @override
   String get checkoutCardNotAvailable =>
@@ -9610,7 +9610,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get refundReasonMissingItem => 'Відсутні товари';
 
   @override
-  String get refundReasonWrongItem => 'Wrong товар';
+  String get refundReasonWrongItem => 'Неправильний товар';
 
   @override
   String get refundReasonQuality => 'Проблема якості';
@@ -11212,7 +11212,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get problemRadarWhereCashCollection => 'Доставка: збір готівки';
 
   @override
-  String get problemRadarWhereTopupReview => 'Wallet: огляд вершини';
+  String get problemRadarWhereTopupReview => 'Гаманець: перевірка поповнення';
 
   @override
   String get problemRadarWhereDriverDelay => 'Доставка: затримка водія';

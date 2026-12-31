@@ -3236,7 +3236,7 @@ restore_refusal() {
     echo "$(jq -r '.restores.files.unreadable' "$c")"; return 0
   fi
   if [ "$(jq -r '.restores.files.present // false' "$c" 2>/dev/null)" != "true" ]; then
-    echo "run $run has no manifest at tool/restore_paths/$run.txt at the base head, so nothing records which files it regenerated"; return 0
+    echo "run $run has no manifest at tool/restore_paths/$run.txt at this head, so nothing records which files it regenerated"; return 0
   fi
   if [ "$(jq -r '(.restores.files.entries // []) | length' "$c" 2>/dev/null)" = "0" ]; then
     echo "the manifest for run $run lists no files, so it proves nothing: an empty list satisfies 'no path is absent' if the comparison is made the wrong way round"; return 0

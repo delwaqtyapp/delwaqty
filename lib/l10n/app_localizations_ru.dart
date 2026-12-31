@@ -1256,7 +1256,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get filter => 'фильтр';
 
   @override
-  String get verify => 'проверять';
+  String get verify => 'Проверить';
 
   @override
   String get setPending => 'Перевести в ожидание';
@@ -1746,7 +1746,7 @@ class AppLocalizationsRu extends AppLocalizations {
   String get customer => 'Клиент';
 
   @override
-  String get accept => 'соглашаться';
+  String get accept => 'Принять';
 
   @override
   String get reject => 'Отклонить';

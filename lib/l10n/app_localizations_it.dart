@@ -264,7 +264,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get splashLoading => 'Preparare la tua esperienza...';
 
   @override
-  String get onboardingNext => 'Il prossimo';
+  String get onboardingNext => 'Avanti';
 
   @override
   String get onboardingSkip => 'Salta!';
@@ -1743,7 +1743,7 @@ class AppLocalizationsIt extends AppLocalizations {
   String get customer => 'Cliente';
 
   @override
-  String get accept => 'Accettare';
+  String get accept => 'Accetta';
 
   @override
   String get reject => 'Rifiuta';

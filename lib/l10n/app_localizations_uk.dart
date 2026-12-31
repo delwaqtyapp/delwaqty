@@ -1253,7 +1253,7 @@ class AppLocalizationsUk extends AppLocalizations {
   String get filter => 'Фільтри';
 
   @override
-  String get verify => 'Підтвердити';
+  String get verify => 'Перевірити';
 
   @override
   String get setPending => 'Комплектація';

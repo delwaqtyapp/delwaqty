@@ -231,7 +231,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get appName => 'Delwaqty';
 
   @override
-  String get share => 'Anteil';
+  String get share => 'Teilen';
 
   @override
   String get appNameAr => 'دلوقتي';
@@ -264,7 +264,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get splashLoading => 'Bereite deine Erfahrungen vor...';
 
   @override
-  String get onboardingNext => 'Nächster Artikel';
+  String get onboardingNext => 'Weiter';
 
   @override
   String get onboardingSkip => 'Überspringen';

@@ -53,6 +53,10 @@ TABLE = {
     # with no arguments, so its stdin is the probe's empty stdin - that is
     # the empty input, and it must refuse it, not pass on nothing.
     'tool/check_dart_changes.py': [],
+    # Reads the changed files, one per line, from stdin, like the Dart detector above:
+    # the probe's empty stdin is the empty input, and an empty diff is refused (exit 2)
+    # rather than read as "nothing reaches the database".
+    'tool/check_db_changes.py': [],
     'tool/check_merchant_insert_arity.py': ['{root}'],
     'tool/check_ar_register.py': ['--root', '{root}'],
     'tool/check_migration_filenames.py': ['--dir', '{root}'],

@@ -291,6 +291,14 @@ def check_ungated_tree_checks(path, out=sys.stdout):
         does not survive its job being skipped, so gating the job disables the step just as
         completely - and reading only the step's block would call that green.
       * the step is present at all. A workflow without it reports counts and enforces none.
+      * the step depends on something that is itself gated. This one is the reason the check
+        exists twice over: the guard used to read the step's `if:` and the job's `if:`, and a
+        step that reads files depends on a third - the checkout's. A gated checkout leaves
+        an unconditional step running in an empty workspace, where it fails on a missing
+        file. That is the same nothing-ran shape one level down, and it shipped: a step
+        added under `always()` beside a `db != 'false'` checkout was red on every docs-only
+        pull request until a docs-only pull request found it. The general form is what to
+        keep: for every step, ask what it needs, and whether that thing is conditional too.
     """
     path = Path(path)
     if not path.exists():
@@ -334,6 +342,17 @@ def check_ungated_tree_checks(path, out=sys.stdout):
                 problems += 1
             break
 
+    # the third condition: the tree this step reads comes from the checkout, and a gated
+    # checkout leaves an unconditional step with nothing to read.
+    checkout_if = _owning_checkout_if(text, index)
+    if checkout_if is not None:
+        problems += _narrowed_condition(
+            path, "the checkout the step %r depends on" % UNGATED_STEP, checkout_if,
+            "The step reads files. When the checkout that supplies them is gated, the step "
+            "runs in an empty workspace and fails on a missing file - the same nothing-ran "
+            "shape this step exists to stop, one level down.", out,
+        )
+
     # a step-level always() does not survive a skipped job
     job_if = _owning_job_if(text, index)
     if job_if is not None:
@@ -341,6 +360,257 @@ def check_ungated_tree_checks(path, out=sys.stdout):
             path, "the job that owns the step %r" % UNGATED_STEP, job_if,
             "A step-level always() does not survive its job being skipped, so a gated job "
             "disables this step as completely as a gated step would.", out,
+        )
+    return problems
+
+
+NOOP_STEP = "Nothing to test, and this step proves it"
+NOOP_CONDITION = "${{ needs.changes.outputs.db == 'false' }}"
+
+
+def check_noop_proof_step(path, out=sys.stdout):
+    """The pgTAP no-SQL branch must prove its claim, and the proof must still be there.
+
+    The context is required, so the job always runs and always reports. On a diff with no SQL
+    the database steps are skipped and the job concludes success - and to anything reading a
+    status and a conclusion that is identical to "the suite ran and passed". The step this
+    guard protects re-derives the no-SQL answer from the diff with the same detector the
+    changes job used, and fails when the two disagree or when the diff is empty.
+
+    Three ways this becomes a green with nothing behind it, all checked:
+      * the step is absent. The job still reports success; nothing proves anything. This is the
+        original defect, and deleting the step is the quietest way back to it.
+      * the step is present but its run block does not carry the prover's status to the
+        step's own exit status. The word is not the proof and neither is a command whose
+        result is thrown away. The block must run the prover, capture `$?` into a named
+        variable on the very next command, and end with `exit "$that_variable"`, with nothing
+        in between that reassigns it and nothing that backgrounds the prover. Stated that way
+        a swallow of any spelling - `|| true`, `; true`, a trailing `&`, a wrapper that
+        discards the status - either loses the capture or fails to exit with it, and both are
+        visible to a reader that never models control flow.
+      * the step runs on a condition other than the no-SQL branch. Broadened, it would fail on
+        every SQL pull request and get switched off; narrowed, it would never run.
+
+    Measured limits, so a reader knows which red they have. Against this function, on a step
+    whose run block has the shape above:
+      * a prover on its own line inside a branch that never runs is accepted - `if false;
+        then` on one line, the prover on the next, `fi` after, then the capture and the exit.
+        The block is read line by line and control flow is not modelled.
+      * a prover that shares a line with a shell keyword or a wrapper is refused, because the
+        first word is then the keyword and not the interpreter: `if [ -n "$X" ]; then python3
+        tool/check_db_changes.py --prove-no-sql; fi`, `( python3 ... )`, `command python3 ...`.
+      * a prover inside a subshell written across lines is refused as well, for a different
+        reason: the capture has to be the very next command, and the subshell's closing paren
+        is not it.
+
+    What this does not check: the prover's own logic, which is check_db_changes.py's cases,
+    and the rest of the job - the block is read on its own, so a state an earlier step leaves
+    behind is outside it.
+    """
+    path = Path(path)
+    if not path.exists():
+        return 0
+    text = path.read_text(encoding="utf-8")
+    index = text.find("- name: " + NOOP_STEP)
+    if index < 0:
+        print(
+            "%s: the step %r is not in this workflow. On a diff that touches no SQL the pgTAP "
+            "context then reports success with every database step skipped, and nothing has "
+            "checked that there was nothing to check." % (str(path), NOOP_STEP),
+            file=out,
+        )
+        return 1
+    block = text[index:]
+    nxt = block.find("\n      - name: ", 1)
+    if nxt > 0:
+        block = block[:nxt]
+    problems = 0
+    guards = [line.strip() for line in block.splitlines() if line.strip().startswith("if:")]
+    condition = _normalise_condition(guards[0]) if guards else ""
+    if condition != _normalise_condition("if: " + NOOP_CONDITION):
+        print(
+            "%s: the step %r runs on %r, not on %r. The proof belongs to the no-SQL branch: "
+            "broadened it fails on every SQL pull request, narrowed it never runs."
+            % (str(path), NOOP_STEP, guards[0] if guards else "no if: at all", NOOP_CONDITION),
+            file=out,
+        )
+        problems += 1
+    for problem in _prover_problems(block):
+        print("%s: the step %r %s." % (str(path), NOOP_STEP, problem), file=out)
+        problems += 1
+    return problems
+
+
+PROVER = "check_db_changes.py"
+INTERPRETERS = ("python", "python3", "uv")
+
+
+def _strip_comment(line):
+    """One shell line with any trailing comment removed, respecting quotes."""
+    kept = []
+    quote = None
+    previous = ""
+    for char in line:
+        if quote:
+            kept.append(char)
+            if char == quote and previous != "\\":
+                quote = None
+        elif char in "\"'":
+            quote = char
+            kept.append(char)
+        elif char == "#" and previous in ("", " ", "\t"):
+            break
+        else:
+            kept.append(char)
+        previous = char
+    return "".join(kept)
+
+
+def _run_script(block):
+    """The body lines of a step's run: block scalar, or None when the step has no run:."""
+    lines = block.splitlines()
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped in ("run: |", "run: |-", "run: >", "run: >-"):
+            indent = len(line) - len(line.lstrip())
+            body = []
+            for follow in lines[index + 1:]:
+                if follow.strip() and (len(follow) - len(follow.lstrip())) <= indent:
+                    break
+                body.append(follow)
+            return body
+        if stripped.startswith("run:"):
+            inline = stripped[len("run:"):].strip()
+            if inline:
+                return [inline]
+    return None
+
+
+def _simple_commands(script_lines):
+    """A run block as (argv, separator that introduced it) pairs, comments dropped."""
+    joined = []
+    buffer = ""
+    for raw in script_lines:
+        line = _strip_comment(raw).rstrip()
+        if line.endswith("\\"):
+            buffer += line[:-1] + " "
+            continue
+        joined.append(buffer + line)
+        buffer = ""
+    if buffer:
+        joined.append(buffer)
+    parts = []
+    separator = None
+    argv = []
+    for raw in joined:
+        line = raw
+        if not line.strip():
+            continue
+        try:
+            lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+            lexer.whitespace_split = True
+            lexer.commenters = ""
+            tokens = list(lexer)
+        except ValueError:
+            tokens = line.split()
+        for token in tokens:
+            if token and set(token) <= set(";&|"):
+                if argv:
+                    parts.append((argv, separator))
+                    argv = []
+                separator = token
+                continue
+            argv.append(token)
+        if argv:
+            parts.append((argv, separator))
+            argv = []
+            separator = None
+    return parts
+
+
+def _errexit_at(parts, index):
+    """Whether errexit is in force by the time the command at index runs."""
+    errexit = False
+    for position in range(index):
+        words = parts[position][0]
+        if not words or words[0] != "set":
+            continue
+        flags = words[1:]
+        if "+e" in flags or ("+o" in flags and "errexit" in flags):
+            errexit = False
+        elif any(word.startswith("-") and not word.startswith("--") and "e" in word[1:] for word in flags):
+            errexit = True
+        elif "o" in flags and "errexit" in flags:
+            errexit = True
+    return errexit
+
+
+def _prover_problems(block):
+    """Everything wrong with the way this step's run block carries the prover's status."""
+    script = _run_script(block)
+    if script is None:
+        return ["has no run: block, so it runs nothing at all"]
+    parts = _simple_commands(script)
+    problems = []
+    index = None
+    for position, (argv, _separator) in enumerate(parts):
+        for at, token in enumerate(argv):
+            if token.endswith(PROVER) and "--prove-no-sql" in argv[at + 1:]:
+                index = position
+                break
+        if index is not None:
+            break
+    if index is None:
+        problems.append(
+            "does not invoke %s --prove-no-sql as a command: the words are there as text - a "
+            "comment, an echo, another program's argument - and nothing runs them" % PROVER
+        )
+        return problems
+    argv = parts[index][0]
+    interpreter = argv[0].rsplit("/", 1)[-1]
+    if interpreter not in INTERPRETERS:
+        problems.append(
+            "names %s --prove-no-sql as an argument to %r rather than running it as a command"
+            % (PROVER, argv[0])
+        )
+    if index + 1 < len(parts) and parts[index + 1][1] == "&":
+        problems.append(
+            "backgrounds the prover with '&', so the status the next command captures belongs "
+            "to the fork and not to the proof"
+        )
+    if _errexit_at(parts, index):
+        problems.append(
+            "runs the prover under errexit, so a refusal exits the shell before its status can "
+            "be captured - 'set +e' has to come before it"
+        )
+    if index + 1 >= len(parts):
+        problems.append("has no command after the prover, so its status is never captured")
+        return problems
+    capture = parts[index + 1][0]
+    name = None
+    if len(capture) == 1:
+        matched = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=\$\?$", capture[0])
+        if matched:
+            name = matched.group(1)
+    if name is None:
+        problems.append(
+            "does not capture the prover's status on the very next command (expected "
+            "'name=$?'), so whatever the prover returned is discarded"
+        )
+        return problems
+    for position in range(index + 2, len(parts) - 1):
+        for token in parts[position][0]:
+            if token.startswith(name + "="):
+                problems.append(
+                    "reassigns %s between the capture and the exit, so the step exits with a "
+                    "status the prover did not produce" % name
+                )
+                break
+    last = parts[-1][0]
+    if last not in (["exit", "$" + name], ["exit", "${" + name + "}"]):
+        problems.append(
+            "does not end by exiting with the captured status (expected 'exit \"$%s\"' as the "
+            "last command, found %r)" % (name, " ".join(last))
         )
     return problems
 
@@ -365,6 +635,56 @@ def _narrowed_condition(path, what, raw, why, out):
         file=out,
     )
     return 1
+
+
+def _owning_job_block(text, step_index):
+    """(start, end) of the job containing step_index, or None."""
+    section = re.search(r"^jobs:\s*$", text, re.M)
+    if not section:
+        return None
+    body_start = section.end()
+    after = re.search(r"^\S", text[body_start:], re.M)
+    body_end = body_start + after.start() if after else len(text)
+    if not (body_start <= step_index < body_end):
+        return None
+    jobs = list(re.finditer(r"^  ([A-Za-z0-9_.-]+):\s*$", text[body_start:body_end], re.M))
+    start = None
+    for m in jobs:
+        if body_start + m.start() < step_index:
+            start = body_start + m.start()
+        else:
+            break
+    if start is None:
+        return None
+    end = body_end
+    for m in jobs:
+        if body_start + m.start() > start:
+            end = body_start + m.start()
+            break
+    return (start, end)
+
+
+def _owning_checkout_if(text, step_index):
+    """The `if:` of the checkout step in the job containing step_index, or None.
+
+    None means there is no checkout in that job or it is unconditional: either way this step
+    cannot be left treeless by it.
+    """
+    block = _owning_job_block(text, step_index)
+    if block is None:
+        return None
+    start, end = block
+    job_text = text[start:end]
+    m = re.search(r"^      - uses: actions/checkout", job_text, re.M)
+    if not m:
+        return None
+    after = job_text[m.end():]
+    nxt = re.search(r"^      - ", after, re.M)
+    checkout_step = after[:nxt.start()] if nxt else after
+    for line in checkout_step.splitlines():
+        if re.match(r"^        if:", line):
+            return line.strip()
+    return None
 
 
 def _owning_job_if(text, step_index):
@@ -414,6 +734,7 @@ def run(workflow_dir=".github/workflows", out=sys.stdout):
         if path.name == "ci.yml":
             problems += check_required_context_jobs(path, out=out)
             problems += check_ungated_tree_checks(path, out=out)
+            problems += check_noop_proof_step(path, out=out)
     if problems:
         print(
             "\nA list several people fold into by hand drifts: the same line gets "
@@ -520,6 +841,101 @@ def self_test():
         buf = io.StringIO()
         rc = fn(*a, out=buf)
         return rc
+
+    # The checkout's condition is the third one this guard reads, and the case that makes it
+    # matter: an unconditional step, an unconditional job, and a gated checkout.
+    gated_checkout = _wf(
+        "jobs:\n  pgtap-rls:\n    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "        if: ${{ needs.changes.outputs.db != 'false' }}\n"
+        "      - name: " + UNGATED_STEP + "\n        if: ${{ always() }}\n        run: true\n")
+    if check_ungated_tree_checks(gated_checkout, out=io.StringIO()) == 1:
+        total += 1
+        print("self-test ok: a gated checkout under an unconditional step is reported")
+    else:
+        print("self-test FAIL: a gated checkout under an unconditional step passed")
+        return 1
+    open_checkout = _wf(
+        "jobs:\n  pgtap-rls:\n    steps:\n"
+        "      - uses: actions/checkout@v4\n"
+        "      - name: " + UNGATED_STEP + "\n        if: ${{ always() }}\n        run: true\n")
+    if check_ungated_tree_checks(open_checkout, out=io.StringIO()) == 0:
+        total += 1
+        print("self-test ok: an unconditional checkout passes")
+    else:
+        print("self-test FAIL: an unconditional checkout was reported")
+        return 1
+
+    # ---- the no-SQL proof step: absent, gutted, or gated elsewhere are all the same green
+    absent = _wf("jobs:\n  pgtap-rls:\n    steps:\n      - run: true\n")
+    if check_noop_proof_step(absent, out=io.StringIO()) == 1:
+        total += 1
+        print("self-test ok: an absent no-op proof step is reported")
+    else:
+        print("self-test FAIL: an absent no-op proof step passed")
+        return 1
+    NL = chr(10)
+    shape = (
+        "        run: |" + NL +
+        "          set -euo pipefail" + NL +
+        "          set +e" + NL +
+        "          python3 tool/check_db_changes.py --prove-no-sql" + NL +
+        "          rc=$?" + NL +
+        "          set -e" + NL +
+        "          exit \"$rc\"" + NL)
+
+    def noop_case(body, want, label):
+        step = _wf("jobs:" + NL + "  pgtap-rls:" + NL + "    steps:" + NL +
+                   "      - name: " + NOOP_STEP + NL + "        if: " + NOOP_CONDITION + NL + body)
+        return check_noop_proof_step(step, out=io.StringIO()), want, label
+
+    prover_line = "          python3 tool/check_db_changes.py --prove-no-sql" + NL
+    cases = [
+        (shape, 0, "the shipped shape - prover, capture, exit with the capture - passes"),
+        (shape.replace(prover_line, "          true  # python3 tool/check_db_changes.py --prove-no-sql" + NL), 1,
+         "a prover replaced by true, with the flag left in a trailing comment, is reported"),
+        (shape.replace(prover_line, "          echo \"python3 tool/check_db_changes.py --prove-no-sql\"" + NL), 1,
+         "a prover that is only echoed is reported"),
+        (shape.replace(prover_line, prover_line.replace("--prove-no-sql", "--prove-no-sql &")), 1,
+         "a backgrounded prover is reported"),
+        (shape.replace("          rc=$?" + NL, ""), 1, "a prover whose status is never captured is reported"),
+        (shape.replace("          exit \"$rc\"" + NL, ""), 1,
+         "a shape that never exits with the capture is reported"),
+        (shape.replace("          exit \"$rc\"" + NL, "          exit 0" + NL), 1,
+         "an exit that ignores the capture is reported"),
+        (shape.replace("          set -e" + NL, "          rc=0" + NL + "          set -e" + NL), 1,
+         "a reassignment of the capture before the exit is reported"),
+        (shape.replace("          set +e" + NL, ""), 1, "a prover left under errexit is reported"),
+        (shape.replace(prover_line, "          ( python3 tool/check_db_changes.py --prove-no-sql )" + NL), 1,
+         "a prover sharing a line with a subshell wrapper is reported"),
+    ]
+    for body, want, label in cases:
+        got, want, label = noop_case(body, want, label)
+        if got == want:
+            total += 1
+            print("self-test ok: " + label)
+        else:
+            print("self-test FAIL: " + label + " (got %d, wanted %d)" % (got, want))
+            return 1
+
+    # The accepted limit, asserted so that changing it is a decision rather than a drift:
+    # a prover inside a branch that never runs passes, because control flow is not modelled.
+    dead_branch = (
+        "        run: |" + NL +
+        "          set +e" + NL +
+        "          if false; then" + NL +
+        "            python3 tool/check_db_changes.py --prove-no-sql" + NL +
+        "            rc=$?" + NL +
+        "          fi" + NL +
+        "          exit \"$rc\"" + NL)
+    got, want, label = noop_case(dead_branch, 0,
+                                 "a prover inside a branch that never runs is accepted (a known limit)")
+    if got == want:
+        total += 1
+        print("self-test ok: " + label)
+    else:
+        print("self-test FAIL: " + label + " (got %d, wanted %d)" % (got, want))
+        return 1
 
     good = _wf("      - name: " + UNGATED_STEP + "\n        if: ${{ always() }}\n        run: true\n")
     bad = _wf("      - name: " + UNGATED_STEP + "\n        if: ${{ needs.changes.outputs.db != 'false' }}\n        run: true\n")

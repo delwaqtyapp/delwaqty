@@ -39,6 +39,13 @@ limits is a check you cannot trust:
   * A file whose plan is computed from the same expression that decides whether the
     assertions run can agree with itself at zero, and no counter outside the file can see
     that. It is a defect in the file's design, not a gap this report can close.
+  * The error rule is a text match and the workflow's is an exit code, and they agree only
+    because of a flag. PSQL_ERROR greps the captured output for "ERROR:", while ci.yml decides
+    a file errored from a non-zero exit. That is sound today because every per-file psql call
+    carries -v ON_ERROR_STOP=1 - the two calls at ci.yml 1616 and 1619 - so an ERROR line
+    always implies a non-zero exit. Drop that flag, or let a suite file set ON_ERROR_STOP off
+    for itself, and the two populations split: this table would say "did not complete" for a
+    file the suite counted as passing, or stay silent about one it counted as an error.
 
 Usage:
   count_test_assertions.py --output <captured psql output> [--record <tsv>] <test file>
@@ -332,7 +339,7 @@ def table_rows(path):
     run recorded, and the plan verdict where there is one. A reader who cannot see this
     cannot tell a file that asserted from a file that printed nothing.
     """
-    text = read_text(path)
+    text = read_text(path) or ""
     rows = []
     for row in text.splitlines():
         parts = row.split("\t")
@@ -683,6 +690,15 @@ def self_test():
         empty.write_text("", encoding="utf-8")
         cases.append(("an empty record says so instead of printing a header alone",
                       format_table(str(empty)) == "No per-file classification was recorded."))
+        # A missing record is the state the table exists for: the suite died before writing
+        # one. It has to read the same as an empty record, not raise.
+        missing = Path(tmp) / "never-written.tsv"
+        try:
+            missing_table = format_table(str(missing))
+        except Exception as exc:  # the failure is the finding
+            missing_table = "raised %s" % type(exc).__name__
+        cases.append(("a missing record reads like an empty one rather than raising",
+                      missing_table == "No per-file classification was recorded."))
     if failed:
         print("self-test: %d of %d case(s) failed" % (failed, len(cases)))
         return 1

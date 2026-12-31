@@ -145,6 +145,13 @@ BEGIN
     RAISE EXCEPTION 'shop_types_registry: is_simple_service_type drifted from the 445 body (md5 %, length %), aborting', md5(v_src), length(v_src);
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
+  -- This pre-check refuses a body that is not 1381's, and it stays a refusal on purpose: 1444 replaces this
+  -- two-argument door with a wrapper that adds the ownership parameter, so re-applying 1387 under a live 1444
+  -- would write 1387's body back over that door and silently drop the ownership fix. Refusing is the correct
+  -- answer; the message says so in words, because a refusal that does not explain itself gets routed around.
+  IF v_src IS NOT NULL AND md5(v_src) = '8bb0b09c7ecc4b362a5df3420794709e' AND length(v_src) = 355 THEN
+    RAISE EXCEPTION 'shop_types_registry: this database already runs 1444, which supersedes 1387 at the two-argument cashier_create_shop(text, text) - that door is now 1444''s wrapper carrying the shop-owner parameter. Re-applying 1387 would replace the door with 1387''s body and silently lose the ownership fix (a shop created through the cashier would again belong to whoever pressed the button). Nothing has been changed. The sequence that works: roll 1444 back - its rollback restores this file''s body and records the rollback - apply the block in numeric order, then re-apply 1444, which has no pre-check on 1387 and puts the ownership fix back at this door.';
+  END IF;
   IF v_src IS NULL OR md5(v_src) <> '98e08ceaa4d48c3b686351beda95acc4' OR length(v_src) <> 2778 THEN
     RAISE EXCEPTION 'shop_types_registry: cashier_create_shop drifted from the 1381 body (md5 %, length %), aborting', md5(v_src), length(v_src);
   END IF;

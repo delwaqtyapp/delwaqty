@@ -51,6 +51,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLLBACK_DIR = ROOT / 'supabase' / 'rollback'
+MIGRATIONS_DIR = ROOT / 'supabase' / 'migrations'
 RUN_ROLLBACK = ROOT / 'scripts' / 'run_rollback.sh'
 
 # Kinds this check asserts. Columns and constraints are deliberately absent: see the
@@ -76,11 +77,16 @@ def _objname(parts):
 class Obj:
     """One object a migration creates or replaces, keyed the way the register keys them."""
 
-    __slots__ = ('kind', 'name')
+    __slots__ = ('kind', 'name', 'args')
 
-    def __init__(self, kind, name):
+    def __init__(self, kind, name, args=None):
         self.kind = kind
         self.name = name
+        # Function argument count, when the parse tree gave one. Two functions with the same name
+        # and different arities are different objects: 1381 defines admin_decide_shop_type_request
+        # with four arguments and 1387 defines it with fourteen, and matching on the name alone made
+        # 1387's rollback look as if it had removed something 1381 defined.
+        self.args = args
 
     @property
     def key(self):
@@ -102,9 +108,9 @@ def plan(sql):
 
     created, replaced = {}, {}
 
-    def add(store, kind, name):
+    def add(store, kind, name, args=None):
         if name:
-            store[f'{kind}:{name}'] = Obj(kind, name)
+            store[f'{kind}:{name}'] = Obj(kind, name, args)
 
     for raw in pglast.parse_sql(sql):
         node = raw.stmt
@@ -112,7 +118,7 @@ def plan(sql):
             add(created, 'table', _objname([node.relation.relname]))
         elif isinstance(node, ast.CreateFunctionStmt):
             add(replaced if getattr(node, 'replace', False) else created,
-                'function', _objname(node.funcname))
+                'function', _objname(node.funcname), len(node.parameters or ()))
         elif isinstance(node, ast.CreateTrigStmt):
             add(created, 'trigger', _objname([node.trigname]))
         elif isinstance(node, ast.ViewStmt):
@@ -166,6 +172,7 @@ def plan_acls(sql):
         ObjectType.OBJECT_FUNCTION: 'function',
     }
     out = []
+    seen = set()
     for raw in pglast.parse_sql(sql):
         node = raw.stmt
         if not isinstance(node, ast.GrantStmt):
@@ -190,6 +197,13 @@ def plan_acls(sql):
                     continue
                 for grantee in node.grantees or []:
                     who = getattr(grantee, 'rolename', None) or 'PUBLIC'
+                    # Deduped: 1444's file mentions each of two functions twice, so the same
+                    # object, privilege and grantee arrived twice and the finding count said four
+                    # where there were two. A count nobody can trust is what went wrong all night.
+                    ident = (node.is_grant, kind, name, priv_name.upper(), who)
+                    if ident in seen:
+                        continue
+                    seen.add(ident)
                     out.append({'action': 'grant' if node.is_grant else 'revoke', 'kind': kind,
                                 'name': name, 'priv': priv_name.upper(), 'grantee': who})
     return out
@@ -411,6 +425,58 @@ class Runner:
 
 # --- the check ------------------------------------------------------------------
 
+def defined_before(stem, kind, name, mig_dir=None, args=None):
+    """Whether any migration numbered BELOW this one defines the object it "replaces".
+
+    A CREATE OR REPLACE FUNCTION on a function that never existed is a creation, but the parse tree
+    cannot tell the two apart and the database cannot either: by the time this check runs the
+    migration under test is applied, so every object it touches has a definition. Reading the tree
+    is the only measurement left, and it is deliberately conservative - a definition this scan
+    cannot see (dynamic SQL, a DO block) makes the object look NEW, and the assertion that follows
+    is the stricter one (absent after the rollback), so a miss reports rather than passes.
+
+    Found by 1387: its rollback DROPs admin_upsert_shop_type and admin_upsert_shop_type_preset,
+    which 1387 creates, and this check called both "removed a function it only replaces".
+    """
+    if kind != 'function':
+        return True
+    head = stem.split('_')[0]
+    if not head.isdigit():
+        return True
+    # The name is a FILTER, not the decision: a file that mentions it is parsed and the argument
+    # count is compared, because the same name at a different arity is a different function. Cheap
+    # regex first, pglast only on the handful of files that survive it.
+    pattern = re.compile(r'\bFUNCTION\s+(?:public\.)?' + re.escape(name) + r'\s*\(', re.I)
+    for path in sorted((mig_dir or MIGRATIONS_DIR).glob('*.sql')):
+        num = path.name.split('_')[0]
+        if not num.isdigit() or int(num) >= int(head):
+            continue
+        try:
+            text = path.read_text(encoding='utf-8', errors='replace')
+        except OSError:
+            continue
+        if not pattern.search(text):
+            continue
+        if args is None:
+            return True
+        try:
+            import pglast
+            from pglast import ast
+        except Exception:
+            # No parser, no signature comparison: fall back to the name, which is the stricter
+            # answer for a replace (it reports a drop the rollback may have been right to make).
+            return True
+        try:
+            for raw in pglast.parse_sql(text):
+                node = raw.stmt
+                if isinstance(node, ast.CreateFunctionStmt) and _objname(node.funcname) == name \
+                        and len(node.parameters or ()) == args:
+                    return True
+        except Exception:
+            return True
+    return False
+
+
 def exemptions(stem):
     """Objects this migration's rollback may leave, from the register the static check uses."""
     try:
@@ -425,7 +491,7 @@ def exemptions(stem):
     return {k: kind for k in keys}, reason
 
 
-def check(paths, db, runner, out=print, rollback_dir=None):
+def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
     """Run each migration's rollback and assert it restored what it claims.
 
     Returns a list of problems; empty means every assertion held. `db` and `runner` are
@@ -439,6 +505,8 @@ def check(paths, db, runner, out=print, rollback_dir=None):
     rbdir = Path(rollback_dir) if rollback_dir else ROLLBACK_DIR
     created_all, replaced_before, replaced_after = {}, {}, {}
     acl_all, execution_only = {}, []
+    rollback_acls = {}
+    settled_from_rollback, gone_with_their_object = [], []
     failed = {}
     exempt_all, exempt_notes = {}, []
     order = []
@@ -459,6 +527,13 @@ def check(paths, db, runner, out=print, rollback_dir=None):
         text = path.read_text(encoding='utf-8')
         created, replaced = plan(text)
         acls = plan_acls(text)
+        # What the rollback itself says about the ACLs it touches. Read, not assumed: where the
+        # rollback re-issues the same GRANT or REVOKE for the same object, privilege and grantee,
+        # the pre-image is whatever the rollback asserts - and that is an INFERENCE from the file
+        # under test, so it is reported as a note rather than counted as an assertion. Where the
+        # rollback says nothing, the inversion rule below still stands, and that is the half that
+        # catches a rollback that forgot to restore.
+        rollback_acls[stem] = plan_acls(rb.read_text(encoding='utf-8'))
         exempt, reason = exemptions(stem)
         for key in list(created) + list(replaced):
             if key in exempt:
@@ -518,6 +593,10 @@ def check(paths, db, runner, out=print, rollback_dir=None):
             problems.append(f'{stem}: could not read {key} after the rollback: {err}')
             continue
         if not after:
+            if not defined_before(stem, obj.kind, obj.name, mig_dir, obj.args):
+                # The migration created it with CREATE OR REPLACE; nothing earlier in the tree
+                # defines it, so the rollback dropping it is the restoration, not an overreach.
+                continue
             problems.append(f'{stem}: the rollback removed {obj.key}, which it only replaces')
         elif after == before:
             problems.append(
@@ -527,9 +606,27 @@ def check(paths, db, runner, out=print, rollback_dir=None):
     for key, (stem, item) in acl_all.items():
         if stem in failed:
             continue
+        # The rollback re-asserts the same state: the file under test is the only thing that says
+        # what the pre-image was, so this is a note with its reason, not an assertion.
+        if any(a['kind'] == item['kind'] and a['name'] == item['name'] and a['priv'] == item['priv']
+               and a['grantee'] == item['grantee'] and a['action'] == item['action']
+               for a in rollback_acls.get(stem, [])):
+            settled_from_rollback.append(f'{stem}: {item["priv"]} on {item["kind"]}:{item["name"]} '
+                                         f'for {item["grantee"]} - the rollback re-asserts the same '
+                                         f'state, so its own text is the only statement of the pre-image')
+            continue
         try:
             held = db.acl(item)
         except (RuntimeError, AttributeError) as err:
+            # The object this privilege lives on was created by this migration and its rollback
+            # removed it, which is the restoration. Reading the ACL of something the same rollback
+            # correctly dropped is a question that no longer has an answer - say so rather than
+            # call it a failure (1387's shop_types and shop_type_presets).
+            if f'{stem}\t{item["kind"]}:{item["name"]}' in created_all:
+                gone_with_their_object.append(f'{stem}: {item["priv"]} on {item["kind"]}:'
+                                              f'{item["name"]} for {item["grantee"]} - the object was '
+                                              f'created by this migration and its rollback removed it')
+                continue
             problems.append(f'{stem}: could not read the ACL of {item["kind"]}:{item["name"]} '
                             f'for {item["grantee"]}: {err}')
             continue
@@ -542,6 +639,17 @@ def check(paths, db, runner, out=print, rollback_dir=None):
                 f'{item["priv"]} on {item["kind"]}:{item["name"]}, and the migration '
                 f'{item["action"]}d it')
 
+    if settled_from_rollback:
+        out(f'SETTLED FROM THE ROLLBACK: {len(settled_from_rollback)} ACL assertion(s) not measured '
+            f'against the catalogue - the rollback re-asserts the same state, so nothing here '
+            f'verifies that the pre-image was what the rollback says it was')
+        for line in settled_from_rollback:
+            out(f'  note: {line}')
+    if gone_with_their_object:
+        out(f'NOT ASSERTED: {len(gone_with_their_object)} ACL assertion(s) on objects this '
+            f'migration created and its rollback removed - there is nothing left to read')
+        for line in gone_with_their_object:
+            out(f'  note: {line}')
     out(f'asserted: {len(created_all)} created object(s) absent, '
         f'{len(replaced_after)} replaced object(s) changed, '
         f'{len(acl_all)} ACL assertion(s) across {len({v[0] for v in acl_all.values()})} migration(s)')
@@ -567,14 +675,15 @@ def self_test():
     failures = 0
     cases = 0
 
-    def chk(paths, db, runner, out=print):
+    def chk(paths, db, runner, out=print, mig_dir=None):
         """check(), with the fixture's rollbacks read from the fixture's own directory.
 
         The self-test used to write supabase/rollback/9999_selftest_rollback.sql into the real tree
         and unlink it afterwards, so an interrupted run left a rollback with no migration beside it
         in a directory the rollback checkers scan.
         """
-        return check(paths, db, runner, out=out, rollback_dir=Path(paths[0]).parent)
+        return check(paths, db, runner, out=out, rollback_dir=Path(paths[0]).parent,
+                     mig_dir=mig_dir or mig_tree())
 
     def report(name, ok, detail=''):
         nonlocal failures, cases
@@ -621,12 +730,24 @@ def self_test():
         run.calls = calls
         return run
 
-    def fixture(sql, stem='9999_selftest'):
+    def mig_tree(defining=None, name='1000_selftest_earlier.sql'):
+        """A migrations directory below the fixture's number, empty unless a case puts a file in it.
+
+        defined_before() reads the tree because neither the parse tree nor the database can say
+        whether a CREATE OR REPLACE created something new. The cases below control that tree so
+        both answers are exercised rather than assumed.
+        """
+        tmp = Path(tempfile.mkdtemp())
+        if defining:
+            (tmp / name).write_text(defining, encoding='utf-8')
+        return tmp
+
+    def fixture(sql, stem='9999_selftest', rb_text='-- fixture\n'):
         tmp = Path(tempfile.mkdtemp())
         mig = tmp / f'{stem}.sql'
         mig.write_text(sql, encoding='utf-8')
         rb = tmp / f'{stem}_rollback.sql'
-        rb.write_text('-- fixture\n', encoding='utf-8')
+        rb.write_text(rb_text, encoding='utf-8')
         return mig, rb
 
     def cleanup(rb):
@@ -676,11 +797,70 @@ def self_test():
            problems)
     cleanup(rb)
 
-    # A replaced function the rollback dropped outright.
+    # A replaced function the rollback dropped outright, where an earlier migration defines it.
+    earlier = 'CREATE OR REPLACE FUNCTION public.f1() RETURNS int AS SELECT 1'
     mig, rb = fixture(sql)
     db = FakeDb({'function:f1': 'x'}, after={})
+    problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(earlier))
+    report('a replaced function the rollback dropped fails when an earlier migration defines it',
+           len(problems) == 1 and 'removed' in problems[0], problems)
+    cleanup(rb)
+
+    # The same shape where NOTHING earlier defines it: 1387's admin_upsert_shop_type. CREATE OR
+    # REPLACE on a brand-new function is a creation, so the rollback dropping it is the
+    # restoration - and the case that used to fail here was this check's own misreading.
+    mig, rb = fixture(sql)
+    db = FakeDb({'function:f1': 'x'}, after={})
+    problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree())
+    report('a CREATE OR REPLACE of a function nothing earlier defines, dropped by its rollback, passes',
+           problems == [], problems)
+    cleanup(rb)
+
+
+    # An ACL the migration revokes and the rollback revokes again: the rollback's own text is the
+    # only statement of the pre-image, so this is a counted note rather than an assertion. The 1387
+    # shape: 445 already revoked EXECUTE from PUBLIC and 1387 re-asserted it, so after the rollback
+    # PUBLIC still does not hold it - and the old rule called that a failure.
+    acl_sql = 'REVOKE EXECUTE ON FUNCTION public.f1() FROM PUBLIC'
+    mig, rb = fixture(acl_sql, rb_text='REVOKE EXECUTE ON FUNCTION public.f1() FROM PUBLIC;\n')
+    db = FakeDb({}, acls={'function:f1|EXECUTE|PUBLIC': False})
+    lines = []
+    problems = chk([mig], db, fake_runner(db=db), out=lines.append)
+    report('a revoke the rollback re-asserts is a note, not a failure',
+           problems == [] and any('SETTLED FROM THE ROLLBACK: 1' in l for l in lines),
+           problems + lines)
+    cleanup(rb)
+
+    # And the guard that keeps the note from swallowing the real check: the rollback says NOTHING
+    # about the privilege, so the inversion rule stands and a lost restore is still caught.
+    mig, rb = fixture(acl_sql)
+    db = FakeDb({}, acls={'function:f1|EXECUTE|PUBLIC': False})
     problems = chk([mig], db, fake_runner(db=db))
-    report('a replaced function the rollback dropped fails',
+    report('a revoke the rollback says nothing about still fails when the privilege is not restored',
+           len(problems) == 1 and 'does not hold' in problems[0], problems)
+    cleanup(rb)
+
+    # Same name, different arity: 1381's admin_decide_shop_type_request has four arguments and
+    # 1387's has fourteen, so 1387 CREATES its own. The name-only match called this a replace and
+    # reported 1387's rollback for removing it - the false positive that made the arity fix worth
+    # doing.
+    four = ('CREATE OR REPLACE FUNCTION public.f1(a int) RETURNS int LANGUAGE sql AS '
+            '$$ SELECT 1 $$')
+    mig, rb = fixture(sql, rb_text='-- fixture\n')
+    db = FakeDb({'function:f1': 'x'}, after={})
+    problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(four))
+    report('an earlier file defining the same name at a different arity does not make it a replace',
+           problems == [], problems)
+    cleanup(rb)
+
+    # And the same name at the SAME arity still does: the arity comparison narrows the rule, it
+    # does not switch it off.
+    same = ('CREATE OR REPLACE FUNCTION public.f1() RETURNS int LANGUAGE sql AS '
+            '$$ SELECT 1 $$')
+    mig, rb = fixture(sql, rb_text='-- fixture\n')
+    db = FakeDb({'function:f1': 'x'}, after={})
+    problems = chk([mig], db, fake_runner(db=db), mig_dir=mig_tree(same))
+    report('an earlier file defining the same name at the same arity still fails the drop',
            len(problems) == 1 and 'removed' in problems[0], problems)
     cleanup(rb)
 

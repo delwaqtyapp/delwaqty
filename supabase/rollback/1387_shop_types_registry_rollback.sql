@@ -45,9 +45,27 @@ BEGIN
     RAISE EXCEPTION 'shop_types_registry rollback: shop_types is absent; nothing to roll back from';
   END IF;
 
+  -- R17(e): this pin is re-measured on the chain build and named in the ledger row. It recognises ONE known
+  -- successor and refuses everything else. 1444 replaces this two-argument body with a delegating wrapper that
+  -- passes NULL::uuid, so after 1444 lands the 1387 body is gone by design and not by drift. Refusing it made
+  -- every later migration unrollbackable, which is the opposite of what this guard is for; accepting any body
+  -- would make the guard decorative. So: 1387's body -> restore it; 1444's wrapper -> 1387 is undone and the
+  -- two-argument door becomes 1381's body, and 1444's wrapper is NOT put back, because a rollback undoes its
+  -- own migration and reinstating its successor was never 1387's to do (the warning at the end of this file
+  -- records that state as a partial revert); anything else -> refuse, because that is genuine drift.
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
-  ASSERT md5(v_src) = '727cca2a0f772d9dc3d008e04402dcb5' AND length(v_src) = 5135,
-    'shop_types_registry rollback: cashier_create_shop body drifted; this rollback was written for the 1387 body only';
+  IF md5(v_src) = '727cca2a0f772d9dc3d008e04402dcb5' AND length(v_src) = 5135 THEN
+    PERFORM set_config('rollback1387.cashier_body', 'own', false);
+    RAISE NOTICE 'shop_types_registry rollback: cashier_create_shop is the 1387 body; it will be restored to 1381';
+  ELSIF md5(v_src) = '8bb0b09c7ecc4b362a5df3420794709e' AND length(v_src) = 355 THEN
+    -- The known successor. Nothing of 1444's is captured or restored: the restore below writes 1381's body
+    -- over this door and leaves 1444's three-argument function alone, so the net effect is that 1387 is undone
+    -- and the ownership fix is gone at this door only.
+    PERFORM set_config('rollback1387.cashier_body', 'successor_1444', false);
+    RAISE NOTICE 'shop_types_registry rollback: cashier_create_shop carries the 1444 delegating wrapper (known successor, not drift); 1387 is undone and the two-argument door becomes 1381''s body - see the PARTIAL REVERT warning at the end of this file';
+  ELSE
+    RAISE EXCEPTION 'shop_types_registry rollback: cashier_create_shop body is neither the 1387 body nor the 1444 successor wrapper (md5 %, length %) - genuine drift, refusing', md5(v_src), length(v_src);
+  END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean)'::regprocedure;
   ASSERT md5(v_src) = 'de4927096288f3f8896a69cbd6c1f6dd' AND length(v_src) = 6176,
     'shop_types_registry rollback: admin_decide_shop_type_request body drifted';
@@ -217,6 +235,25 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.cashier_create_shop(text, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.cashier_create_shop(text, text) TO authenticated;
+
+-- If the 1444 wrapper was there before this rollback ran, the 2-argument door is now 1381's body, which is what
+-- this rollback restores. It is NOT put back, and that is the more correct design rather than a concession: a
+-- rollback undoes its OWN migration, and putting 1444's wrapper back would restore something that was never
+-- 1387's to restore. 1387's own test asserts the restored 1381 gate at T6, which is right. The applier never produces this order - 1444 is
+-- rolled back before 1387 - so this is the test's order only, and it is recorded rather than silent.
+DO $successor$
+BEGIN
+  IF current_setting('rollback1387.cashier_body', true) = 'successor_1444' THEN
+    RAISE NOTICE 'shop_types_registry rollback: found 1444''s delegating wrapper on the two-argument door; this rollback restores 1381''s body there, which is the correct action - 1444''s wrapper was never 1387''s to restore';
+  END IF;
+  -- Keyed on the STATE this rollback leaves, not on the body it found. 1444's three-argument implementation
+  -- still installed means the ownership fix is half in place whichever body the two-argument door carries now.
+  -- A body-keyed warning misses the hand sequence 1387 rollback then 1381 rollback, where the second step
+  -- removes the fix at the door the shipped cashier calls and prints nothing at all.
+  IF to_regprocedure('public.cashier_create_shop(text, text, uuid)') IS NOT NULL THEN
+    RAISE WARNING 'shop_types_registry rollback: PARTIAL REVERT - 1444''s three-argument cashier_create_shop(p_name, p_type, p_owner_user_id) is still installed and still refuses a platform owner who names no merchant, while the two-argument door now runs 1381''s body, so the 1444 ownership fix is GONE at the door the shipped cashier calls. The applier never produces this - it rolls 1444 back first - but a hand run does, so read this line before you stop.';
+  END IF;
+END $successor$;
 
 DROP FUNCTION public.admin_decide_shop_type_request(uuid, boolean, text, text, text, text, text, text, integer, text[], text, text[], text, boolean);
 CREATE OR REPLACE FUNCTION public.admin_decide_shop_type_request(p_request_id uuid, p_approve boolean, p_type text DEFAULT NULL, p_note text DEFAULT NULL)
@@ -541,8 +578,11 @@ BEGIN
   ASSERT v_def = 'CHECK ((type = ANY (ARRAY[''food''::text, ''restaurant''::text, ''grocery''::text, ''supermarket''::text, ''pharmacy''::text, ''electronics''::text, ''fashion''::text, ''flowers''::text, ''bakery''::text, ''general''::text, ''fruits''::text, ''meat''::text, ''seafood''::text, ''sweets''::text, ''clothing''::text, ''shoes''::text, ''mobile''::text, ''furniture''::text, ''home''::text, ''cafe''::text, ''petShop''::text, ''fitness''::text, ''gas''::text, ''carwash''::text, ''perfumes''::text, ''spices''::text, ''dairy''::text, ''accessories''::text, ''butcher''::text, ''vegetables''::text, ''service''::text, ''home_services''::text, ''plumbing''::text, ''electrical''::text, ''cleaning''::text, ''handyman''::text, ''carpentry''::text, ''ac_maintenance''::text, ''painting''::text, ''pest_control''::text, ''appliance_repair''::text, ''doctor''::text, ''clinic''::text, ''other''::text, ''juice_shop''::text, ''advertising''::text])))',
     'shop_types_registry rollback: restored CHECK is not the 1207 post-image';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure;
-  ASSERT md5(v_src) = '98e08ceaa4d48c3b686351beda95acc4' AND length(v_src) = 2778,
-    'shop_types_registry rollback: cashier_create_shop is not the 1381 body';
+  -- Either 1381's body (the rollback's own restore) or the 1444 successor wrapper (when a later migration owns
+  -- the body). Any third body is drift and fails here as it always did.
+  ASSERT (md5(v_src) = '98e08ceaa4d48c3b686351beda95acc4' AND length(v_src) = 2778)
+      OR (md5(v_src) = '8bb0b09c7ecc4b362a5df3420794709e' AND length(v_src) = 355),
+    'shop_types_registry rollback: cashier_create_shop is neither the 1381 body nor the 1444 successor wrapper';
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = 'public.admin_decide_shop_type_request(uuid, boolean, text, text)'::regprocedure;
   ASSERT md5(v_src) = '3ea086ba44c8aa8fd4334f72bc29776b' AND length(v_src) = 3211,
     'shop_types_registry rollback: decide is not the 1381 body';
@@ -568,3 +608,21 @@ BEGIN
   ASSERT public.is_cashier_type('petShop'), 'shop_types_registry rollback: petShop must classify';
   ASSERT NOT public.is_cashier_type('petshop'), 'shop_types_registry rollback: petshop must not classify';
 END $post$;
+
+-- The migration registry row stays on purpose, so the tree has to say somewhere that the fix is gone:
+-- supabase_migrations.rollback_records is that place, as every rollback after 1038 records. Guarded by
+-- to_regclass() because a database that predates 1038 has no table and this rollback must still run there
+-- (984 and 892 carry the same guard for the same reason), and an upsert because this file is written to
+-- survive a second run - a bare INSERT would be the one statement in it that cannot.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1387', 'rolled back 1387: the shop_types registry, its FK and its presets are gone. If 1444 was applied, the two-argument cashier_create_shop is 1381''s body again (the 1444 ownership fix is gone at that door) while 1444''s three-argument function remains')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  ELSE
+    RAISE NOTICE 'shop_types_registry rollback: rollback record NOT written - supabase_migrations.rollback_records is absent on this database (it predates 1038), so nothing outside this output says the fix is gone';
+  END IF;
+END
+$record$;

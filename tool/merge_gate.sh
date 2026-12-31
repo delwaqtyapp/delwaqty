@@ -1542,8 +1542,13 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   local rp_b="test/features/admin/work_requests/goldens/work_requests_page_en_light.png"
   printf '%s\n' "$rp_a" "$rp_b" | jq -R . | jq -s . > "$tmp/rp_paths.json"
   local rp_good
-  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" \
-    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", unreadable:""}')
+  # The manifest the regeneration workflow commits: one line per regenerated file, sha256 and path.
+  # It is part of the good block, so every case built from rp_mk() carries a valid one and each case
+  # below breaks exactly the element it is named for.
+  rp_files=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" \
+    '{present:true, path:("tool/restore_paths/" + $r + ".txt"), unreadable:"", entries:[$p[0][] | {path:., digest:("a" * 64)}]}')
+  rp_good=$(jq -nc --slurpfile p "$tmp/rp_paths.json" --arg r "$rp_run" --arg b "$rp_base" --argjson f "$rp_files" \
+    '{block:true, paths:$p[0], run:$r, run_head:$b, run_at_base:true, run_status:"completed", run_conclusion:"success", run_path:".github/workflows/golden-regenerate.yml", files:$f, unreadable:""}')
   # rp_pr <out> <restores json> -> a pr.json whose head is refused on both paths, with that block.
   rp_pr() {
     jq -nc --slurpfile p "$tmp/rp_paths.json" --argjson rs "$2" --arg h "$head" \
@@ -1568,6 +1573,14 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rp_pr "$tmp/rp16.json" "$rp_good"
   rp_pr "$tmp/rp17.json" "$rp_good"
   rp_pr "$tmp/rp18.json" "$(rp_mk '.run_path = ".github/workflows/golden-regenerate-lookalike.yml"')"
+  rp_pr "$tmp/rp19.json" "$(rp_mk '.files.present = false')"
+  rp_pr "$tmp/rp20.json" "$(rp_mk --arg r "$rp_run" '.files.unreadable = ("the manifest for run " + $r + " at tool/restore_paths/" + $r + ".txt could not be read: the request failed")')"
+  rp_pr "$tmp/rp21.json" "$(rp_mk '.files.entries = []')"
+  rp_pr "$tmp/rp22.json" "$(rp_mk --arg b "$rp_b" '.files.entries |= map(select(.path != $b))')"
+  rp_pr "$tmp/rp23.json" "$(rp_mk '.files.entries += [{path:"lib/core/theme/home_glass.dart", digest:("b" * 64)}]')"
+  rp_pr "$tmp/rp24.json" "$(rp_mk '.files.present = true | .files.entries = [] | .files.unreadable = "the manifest for run 51734228465 at tool/restore_paths/51734228465.txt could not be read: the answer carried no content"')"
+  rp_pr "$tmp/rp25.json" "$(rp_mk --arg a "$rp_a" '.files.mismatch = [{path:$a, expected:("a" * 64), actual:("c" * 64)}]')"
+  rp_pr "$tmp/rp26.json" "$(rp_mk --arg a "$rp_a" '.files.digest_unreadable = [{path:$a, why:"the file at the head could not be read, so its digest could not be checked"}]')"
   w "$(cmt "$(body "$head" GO 'a reader' 'a writer')" 2)" > "$tmp/rp_nolane.json"
   # The clearing GO has to quote the run and every refused path: the block sits in a body that can be
   # edited after the approval, so a GO written before the block existed clears nothing.
@@ -1583,6 +1596,20 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   w "$(cmt "$(bodyr "$head" GO 'code reviewer' 'CI lane')" 2)" > "$tmp/rp_runonly.json"
   run_case "rp17 a GO that quotes the run but omits a refused path clears nothing" 2 "$tmp/rp17.json" "CI lane" "" "$tmp/rp_runonly.json" "" "no lane GO names"
   run_case "rp18 a lookalike workflow path is not a golden regeneration" 2 "$tmp/rp18.json" "CI lane" "" "$tmp/rp_quote.json" "" "not a golden regeneration run"
+  # The evidence half. Each of the four refusals gets its own case, and rp23 is the control: a manifest
+  # that lists MORE than the refusal names is not a refusal, because the run may have regenerated files
+  # this pull request does not touch.
+  run_case "rp19 a run with no manifest at the base head clears nothing" 2 "$tmp/rp19.json" "CI lane" "" "$tmp/rp_quote.json" "" "has no manifest at tool/restore_paths/"
+  run_case "rp20 a manifest that could not be read clears nothing" 2 "$tmp/rp20.json" "CI lane" "" "$tmp/rp_quote.json" "" "could not be read"
+  run_case "rp21 a manifest that lists no files clears nothing" 2 "$tmp/rp21.json" "CI lane" "" "$tmp/rp_quote.json" "" "lists no files"
+  run_case "rp22 a manifest that omits a refused path clears nothing" 2 "$tmp/rp22.json" "CI lane" "" "$tmp/rp_quote.json" "" "does not list a path the refusal names"
+  run_case "rp23 a manifest that lists more than the refusal names still clears it" 0 "$tmp/rp23.json" "CI lane" "" "$tmp/rp_quote.json" "" "GATE PASS"
+  run_case "rp24 a present but contentless manifest is unreadable, not empty" 2 "$tmp/rp24.json" "CI lane" "" "$tmp/rp_quote.json" "" "carried no content"
+  # The digest half. A manifest can name the right paths and still describe bytes that are not the
+  # bytes being merged: an edit to a golden after the run is exactly that, and it is the one case the
+  # paths alone cannot see.
+  run_case "rp25 a digest that does not match the bytes at the head clears nothing" 2 "$tmp/rp25.json" "CI lane" "" "$tmp/rp_quote.json" "" "does not match the bytes at this head"
+  run_case "rp26 a digest that could not be checked clears nothing" 2 "$tmp/rp26.json" "CI lane" "" "$tmp/rp_quote.json" "" "digest could not be checked"
   run_case "rp2 with no block the refusal is the one it always printed" 2 "$tmp/rp2.json" "CI lane" "" "$tmp/a.json" "" "restores the previous version"
   run_case "rp3 a block that names no paths clears nothing" 2 "$tmp/rp3.json" "CI lane" "" "$tmp/a.json" "" "names no paths"
   run_case "rp4 a block naming a path the refusal did not name clears nothing" 2 "$tmp/rp4.json" "CI lane" "" "$tmp/a.json" "" "lists a path the refusal did not name"
@@ -1630,24 +1657,62 @@ VERDICT: GO" 2)" > "$tmp/zfp.json"
   rp2_out=$(judge_head "$rp2_dir" "" 2>&1); rm -rf "$rp2_dir"
   rcase "rp2b a refusal with no block says nothing about the route" "" "$(printf '%s\n' "$rp2_out" | grep 'RESTORES-ON-PURPOSE' || true)"
   rcase "rp2c and it still carries the sentence it always printed" "No verdict can clear this:" "$rp2_out"
-  rq_ev=$( api() { rstub "$rp_base"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_ev=$( api() { rstub "$rp_base"; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq4 the run the block names is resolved to the head it ran at" "true" "$(jq -r '.run_at_base' <<<"$rq_ev")"
-  rq_ev2=$( api() { rstub "$rp_other"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_ev2=$( api() { rstub "$rp_other"; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq5 a run at another head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_ev2")"
-  rq_ev3=$( api() { return 22; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_ev3=$( api() { return 22; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq6 a run that cannot be read says so instead of passing" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev3")"
   # The resolver failing open is the one failure that would make this route worse than no route, so
   # each shape it can fail in is its own case rather than one "unreadable" case standing for all.
-  rq_ev403=$( api() { jq -nc '{message:"Forbidden"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_ev403=$( api() { jq -nc '{message:"Forbidden"}'; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq7 an API 403 is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev403")"
-  rq_ev429=$( api() { jq -nc '{message:"API rate limit exceeded for user"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_ev429=$( api() { jq -nc '{message:"API rate limit exceeded for user"}'; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq8 a rate-limited body is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_ev429")"
-  rq_evnoid=$( api() { jq -nc '{id:null, head_sha:"x"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_evnoid=$( api() { jq -nc '{id:null, head_sha:"x"}'; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq9 a body with no run id is unreadable, not absent" "could not be read" "$(jq -r '.unreadable' <<<"$rq_evnoid")"
-  rq_evnohead=$( api() { jq -nc '{id:51734228465, head_sha:"", status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_evnohead=$( api() { jq -nc '{id:51734228465, head_sha:"", status:"completed", conclusion:"success", path:".github/workflows/golden-regenerate.yml"}'; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq10 a run with no head is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evnohead")"
-  rq_evprefix=$( api() { rstub "${rp_base:0:12}"; }; restore_evidence "https://stub" "$rp_base" "$tmp/rq_body.txt" )
+  rq_evprefix=$( api() { rstub "${rp_base:0:12}"; }; restore_evidence "https://stub" "$rp_base" "$rp_base" "$tmp/rq_body.txt" )
   rcase "rq11 a head that is only a prefix of the base is not at the base" "false" "$(jq -r '.run_at_base' <<<"$rq_evprefix")"
+  # The manifest reader, with api() stubbed so the suite stays off the network. rapi() reads the HTTP
+  # status off the last line of api()'s output, so each stub answers with a body and a code.
+  rr_manifest=$(printf '%064d  %s\n%064d  %s\n' 0 "$rp_a" 0 "$rp_b")
+  rr_payload=$(printf '%s' "$rr_manifest" | base64 -w0 | jq -Rs '{content:., encoding:"base64"}')
+  rr_call() { restore_run_files "https://stub" "$rp_base" "$rp_run"; }
+  rr_ok=$( api() { printf '%s\n200\n' "$rr_payload"; }; rr_call )
+  rcase "rr1 the manifest is read at the base head and yields both paths" "2" "$(jq -r '.entries | length' <<<"$rr_ok")"
+  rcase "rr2 and it is present with no complaint" "true" "$(jq -r '.present' <<<"$rr_ok")"
+  rcase "rr3 each entry carries its digest" "64" "$(jq -r '.entries[0].digest | length' <<<"$rr_ok")"
+  rr_404=$( api() { printf '{"message":"Not Found"}\n404\n'; }; rr_call )
+  rcase "rr4 a 404 is absent, not unreadable" "false" "$(jq -r '.present' <<<"$rr_404")"
+  rcase "rr5 and absent carries no complaint of its own" "" "$(jq -r '.unreadable' <<<"$rr_404")"
+  rr_fail=$( api() { return 22; }; rr_call )
+  rcase "rr6 a failed request is unreadable, not absent" "the request failed" "$(jq -r '.unreadable' <<<"$rr_fail")"
+  rr_garb=$( api() { printf '%s\n200\n' "$(printf 'not base64 at all' | jq -Rs '{content:., encoding:"base64"}')"; }; rr_call )
+  rcase "rr7 a body that will not decode is unreadable, not empty" "could not be decoded" "$(jq -r '.unreadable' <<<"$rr_garb")"
+  rr_nodig=$( api() { printf '%s\n200\n' "$(printf 'no-digest-here  %s\n' "$rp_a" | base64 -w0 | jq -Rs '{content:., encoding:"base64"}')"; }; rr_call )
+  rcase "rr8 a line with no sha256 digest makes the manifest unreadable" "carries no sha256 digest" "$(jq -r '.unreadable' <<<"$rr_nodig")"
+  rr_empty=$( api() { printf '%s\n200\n' "$(printf '' | base64 -w0 | jq -Rs '{content:., encoding:"base64"}')"; }; rr_call )
+  rcase "rr9 an empty manifest is present with no entries, so the refusal can say which" "true 0" "$(jq -r '.present' <<<"$rr_empty") $(jq -r '.entries | length' <<<"$rr_empty")"
+  rr_nonc=$( api() { printf '{"message":"Server Error"}\n200\n'; }; rr_call )
+  rcase "rr10 an answer with no content field is unreadable, not absent" "carried no content" "$(jq -r '.unreadable' <<<"$rr_nonc")"
+  # The digest verifier. sha256 of "abc" is a constant, so a case can tell a real recomputation from a
+  # shape check: the actual digest in the mismatch must be that constant, not an echo of the manifest.
+  dd_entries=$(jq -nc --arg p "$rp_a" --arg d "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" '[{path:$p, digest:$d}]')
+  dd_content=$(printf 'abc' | base64 -w0 | jq -Rs '{content:., encoding:"base64"}')
+  dd_ok=$( api() { printf '%s\n200\n' "$dd_content"; }; restore_digests "https://stub" "$rp_base" "$dd_entries" )
+  rcase "rr11 a digest that matches the bytes at the head is no mismatch" "0" "$(jq -r '.mismatch | length' <<<"$dd_ok")"
+  dd_bad_entries=$(jq -nc --arg p "$rp_a" '[{path:$p, digest:("0" * 64)}]')
+  dd_bad=$( api() { printf '%s\n200\n' "$dd_content"; }; restore_digests "https://stub" "$rp_base" "$dd_bad_entries" )
+  rcase "rr12 a digest that does not match is a mismatch" "1" "$(jq -r '.mismatch | length' <<<"$dd_bad")"
+  rcase "rr13 and the mismatch carries the sha256 the gate recomputed, not the manifest's" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" "$(jq -r '.mismatch[0].actual' <<<"$dd_bad")"
+  dd_unread=$( api() { printf '{"message":"Not Found"}\n404\n'; }; restore_digests "https://stub" "$rp_base" "$dd_entries" )
+  rcase "rr14 a file that cannot be read is unreadable, never a pass" "could not be read" "$(jq -r '.unreadable[0].why' <<<"$dd_unread")"
+  dd_cap_entries=$(jq -nc '[range(2) | {path:("f" + (.|tostring) + ".png"), digest:("0" * 64)}]')
+  dd_cap=$( api() { printf '%s\n200\n' "$dd_content"; }; RESTORE_DIGEST_CAP=1 restore_digests "https://stub" "$rp_base" "$dd_cap_entries" )
+  rcase "rr15 past the cap an entry is unreadable, not unchecked" "RESTORE_DIGEST_CAP" "$(jq -r '.unreadable[0].why' <<<"$dd_cap")"
+
   run_case "u base moved over a file this PR changes" 2 "$tmp/stale.json" "CI lane" "" "$tmp/a.json" "" "the base branch moved"
   run_case "v security GO then code HOLD, code second" 2 "$tmp/money.json" "CI lane" "" "$tmp/v.json" "" "posted a HOLD"
   run_case "w the same two comments in the other order" 2 "$tmp/money.json" "CI lane" "" "$tmp/w.json" "" "posted a HOLD"
@@ -2913,12 +2978,125 @@ restore_run() { # <block on stdin> -> the run id it names, or nothing
       } }'
 }
 
-# restore_evidence <api base url> <base sha> <body file> -> the block, one JSON object.
+# restore_run_files <api base url> <ref> <run id> -> one JSON object.
+# Fields: present, path, entries (each a path and its digest), unreadable.
+#
+# The manifest is tool/restore_paths/<run-id>.txt, and this reads it at the HEAD THE GATE IS JUDGING,
+# not from the run's artifact and not from the base. It is committed by the LANE that commits the
+# accepted goldens, with the digests copied from the run's artifact - deliberately not by
+# golden-regenerate.yml, whose read-only posture is its stated purpose: a workflow that commits is a
+# machine that turns any bug into the expected output, and a workflow that commits its own evidence is
+# the same machine with a smaller diff. So the route refuses a pull request that restores goldens with
+# no manifest, which is pressure on the lane to produce evidence rather than a gap to be waived.
+#
+# Read at the head, not the base: the lane commits the manifest on the branch under review, so the
+# commit that adds it moves the head past the run's head, and that is intended - the manifest does not
+# have to sit in the commit the run ran on, it has to be in the tree being merged. Artifact retention
+# is 14 days, which is why the artifact is not the record: a route that read it would refuse an older
+# pull request for a reason nobody can act on. A manifest that is not at the head is absent, and
+# absent refuses.
+#
+# Format: one line per regenerated file, "<64 hex sha256>  <path>" - the shape `sha256sum` prints, so
+# it can be written with the tool that computed the digests. A line with no digest is not a record of
+# anything, so it is unreadable here rather than skipped.
+#
+# What this proves, and what it does not: the digests are sha256 of file content and restore_digests()
+# recomputes them at the head, which closes "the manifest describes files that are no longer there" -
+# a contributor who edits a golden after the run gets a mismatch instead of a pass. It does not close
+# "the lane lied": a manifest committed by the lane is the lane vouching for itself, and the digest
+# check is what narrows that to "these exact bytes", not to "that run wrote them".
+restore_run_files() {
+  local api=$1 ref=$2 run=$3 path body enc decoded drc entries='[]' unread='' present=false
+  local line digest file bad='' tab=$'\t'
+  path="tool/restore_paths/$run.txt"
+  body=$(rapi "$api/contents/$path?ref=$ref" 2>/dev/null) || body=''
+  if [ -z "$body" ]; then
+    jq -nc --arg p "$path" --arg r "$run" \
+      '{present:false, path:$p, entries:[], unreadable:("the manifest for run " + $r + " at " + $p + " could not be read: the request failed")}'
+    return 0
+  fi
+  if ! printf '%s' "$body" | jq -e 'has("content")' >/dev/null 2>&1; then
+    # A 404 is the API's answer for "not on that ref", and that is the absent case. Anything else
+    # without content is a read that did not answer.
+    if printf '%s' "$body" | grep -q '"Not Found"'; then
+      jq -nc --arg p "$path" '{present:false, path:$p, entries:[], unreadable:""}'
+    else
+      jq -nc --arg p "$path" --arg r "$run" \
+        '{present:false, path:$p, entries:[], unreadable:("the manifest for run " + $r + " at " + $p + " could not be read: the answer carried no content")}'
+    fi
+    return 0
+  fi
+  enc=$(printf '%s' "$body" | jq -r '.encoding // ""' 2>/dev/null)
+  if [ "$enc" != "base64" ]; then
+    jq -nc --arg p "$path" --arg r "$run" --arg e "$enc" \
+      '{present:false, path:$p, entries:[], unreadable:("the manifest for run " + $r + " at " + $p + " could not be read: its encoding is " + (if $e == "" then "not given" else $e end) + ", not base64")}'
+    return 0
+  fi
+  decoded=$(printf '%s' "$body" | jq -r '.content' | tr -d '\n' | base64 -d 2>/dev/null); drc=$?
+  if [ "$drc" != 0 ]; then
+    jq -nc --arg p "$path" --arg r "$run" \
+      '{present:false, path:$p, entries:[], unreadable:("the manifest for run " + $r + " at " + $p + " could not be decoded from base64")}'
+    return 0
+  fi
+  # One line per file. A line that is not "<digest> <path>" with a 64-hex digest makes the whole
+  # manifest unreadable: a list of names with a few digests is a record nobody can tell the shape of.
+  while IFS= read -r line; do
+    line=$(printf '%s' "$line" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+    [ -n "$line" ] || continue
+    digest=$(printf '%s' "$line" | awk '{print $1}')
+    file=$(printf '%s' "$line" | sed 's/^[^[:space:]][^[:space:]]*[[:space:]][[:space:]]*//; s/^\*//')
+    if ! printf '%s' "$digest" | grep -Eq '^[0-9a-f]{64}$'; then
+      bad="line \"$line\" carries no sha256 digest"; break
+    fi
+    if [ -z "$file" ]; then bad="line \"$line\" carries no path"; break; fi
+    entries=$(printf '%s' "$entries" | jq -c --arg d "$digest" --arg f "$file" '. + [{digest:$d, path:$f}]')
+  done < <(printf '%s\n' "$decoded")
+  if [ -n "$bad" ]; then
+    jq -nc --arg p "$path" --arg r "$run" --arg b "$bad" \
+      '{present:false, path:$p, entries:[], unreadable:("the manifest for run " + $r + " at " + $p + " is not a record of digests: " + $b)}'
+    return 0
+  fi
+  jq -nc --arg p "$path" --argjson e "$entries" '{present:true, path:$p, entries:$e, unreadable:""}'
+}
+
+# restore_digests <api base url> <ref> <entries json> -> {mismatch:[], unreadable:[]}
+# Recomputes sha256 of each file's content at the head and compares it to the digest the manifest
+# recorded. One content read per entry, capped by RESTORE_DIGEST_CAP: past the cap the entries are
+# reported unreadable rather than unchecked, because "not checked" and "checked and fine" look the same
+# in a pass and that is the defect every other check in this file exists to refuse.
+restore_digests() {
+  local api=$1 ref=$2 entries=$3 m='[]' u='[]' p want body got drc seen=0 cap=${RESTORE_DIGEST_CAP:-50}
+  while IFS=$'\t' read -r p want; do
+    [ -n "$p" ] || continue
+    seen=$((seen+1))
+    if [ "$seen" -gt "$cap" ]; then
+      u=$(jq -c --arg p "$p" --argjson c "$cap" '. + [{path:$p, why:("the manifest lists more than " + ($c|tostring) + " files, so its digest was not checked (RESTORE_DIGEST_CAP)")}]' <<<"$u")
+      continue
+    fi
+    body=$(rapi "$api/contents/$p?ref=$ref" 2>/dev/null) || body=''
+    if [ -z "$body" ] || ! printf '%s' "$body" | jq -e 'has("content")' >/dev/null 2>&1; then
+      u=$(jq -c --arg p "$p" '. + [{path:$p, why:"the file at the head could not be read, so its digest could not be checked"}]' <<<"$u")
+      continue
+    fi
+    got=$(printf '%s' "$body" | jq -r '.content' | tr -d '\n' | base64 -d 2>/dev/null); drc=$?
+    if [ "$drc" != 0 ]; then
+      u=$(jq -c --arg p "$p" '. + [{path:$p, why:"the file at the head could not be decoded from base64, so its digest could not be checked"}]' <<<"$u")
+      continue
+    fi
+    got=$(printf '%s' "$got" | sha256sum | awk '{print $1}')
+    if [ "$got" != "$want" ]; then
+      m=$(jq -c --arg p "$p" --arg w "$want" --arg g "$got" '. + [{path:$p, expected:$w, actual:$g}]' <<<"$m")
+    fi
+  done < <(printf '%s' "$entries" | jq -r '.[] | [.path, .digest] | @tsv' 2>/dev/null)
+  jq -nc --argjson m "$m" --argjson u "$u" '{mismatch:$m, unreadable:$u}'
+}
+
+# restore_evidence <api base url> <base sha> <head> <body file> -> the block, one JSON object.
 # Fields: block (whether the header line is there at all), paths, run, and what the API says about
 # that run - run_head, run_status, run_conclusion, run_path - plus run_at_base (the run's head equals
 # the base this pull request is judged against) and unreadable (why the block cannot be judged).
 restore_evidence() {
-  local api=$1 base=$2 bodyfile=$3 blk paths pj run body rhead rstatus rconcl rpath
+  local api=$1 base=$2 head=$3 bodyfile=$4 blk paths pj run body rhead rstatus rconcl rpath rfiles rdig
   blk=$(restore_block < "$bodyfile" 2>/dev/null)
   if [ -z "$blk" ]; then
     jq -nc '{block:false, paths:[], run:"", unreadable:""}'; return 0
@@ -2938,10 +3116,18 @@ restore_evidence() {
   rstatus=$(printf '%s' "$body" | jq -r '.status // ""')
   rconcl=$(printf '%s' "$body" | jq -r '.conclusion // ""')
   rpath=$(printf '%s' "$body" | jq -r '.path // ""')
+  # The evidence half is read only after the run resolves: a run that could not be read has no
+  # manifest to look for, and a manifest lookup for an unresolved run would report a second failure
+  # for the same cause.
+  rfiles=$(restore_run_files "$api" "$head" "$run")
+  # The digests are checked against the bytes at the head being judged: the manifest says which files
+  # the run wrote, and this says whether the bytes being merged are still those bytes.
+  rdig=$(restore_digests "$api" "$head" "$(printf '%s' "$rfiles" | jq -c '.entries // []' 2>/dev/null)")
+  rfiles=$(printf '%s' "$rfiles" | jq -c --argjson d "$rdig" '. + {mismatch:($d.mismatch // []), digest_unreadable:($d.unreadable // [])}')
   jq -nc --argjson p "$pj" --arg r "$run" --arg rh "$rhead" --arg st "$rstatus" --arg co "$rconcl" \
-     --arg pa "$rpath" --arg base "$base" \
+     --arg pa "$rpath" --arg base "$base" --argjson fl "$rfiles" \
     '{block:true, paths:$p, run:$r, run_head:$rh, run_status:$st, run_conclusion:$co, run_path:$pa,
-      run_at_base:($rh != "" and $rh == $base), unreadable:""}'
+      run_at_base:($rh != "" and $rh == $base), files:$fl, unreadable:""}'
 }
 
 # lane_go_at_head <comments.json> <head> -> 0 when a GO naming that head names a registered APPROVER.
@@ -3041,6 +3227,31 @@ restore_refusal() {
   elif [ "$(jq -r '.restores.run_path // ""' "$c")" != ".github/workflows/golden-regenerate.yml" ]; then
     echo "run $run is not a golden regeneration run"; return 0
   fi
+  # The evidence half. A run at the base head proves a golden was stale there; it does not prove which
+  # files this run regenerated. The manifest does, and it is refused in four ways - absent, unreadable,
+  # empty, and a refused path it does not list. The empty case has its own sentence because an empty
+  # list satisfies "no path is absent" if the comparison is made the wrong way round, which is the
+  # defect this whole route keeps meeting.
+  if [ -n "$(jq -r '.restores.files.unreadable // ""' "$c" 2>/dev/null)" ]; then
+    echo "$(jq -r '.restores.files.unreadable' "$c")"; return 0
+  fi
+  if [ "$(jq -r '.restores.files.present // false' "$c" 2>/dev/null)" != "true" ]; then
+    echo "run $run has no manifest at tool/restore_paths/$run.txt at the base head, so nothing records which files it regenerated"; return 0
+  fi
+  if [ "$(jq -r '(.restores.files.entries // []) | length' "$c" 2>/dev/null)" = "0" ]; then
+    echo "the manifest for run $run lists no files, so it proves nothing: an empty list satisfies 'no path is absent' if the comparison is made the wrong way round"; return 0
+  fi
+  if [ "$(jq -r '(.restores.files.mismatch // []) | length' "$c" 2>/dev/null)" != "0" ]; then
+    echo "the manifest's digest does not match the bytes at this head: $(jq -r '(.restores.files.mismatch // []) | map(.path + " (manifest " + .expected + ", head " + .actual + ")") | join("; ")' "$c") - the file being merged is not the file the run regenerated"; return 0
+  fi
+  if [ "$(jq -r '(.restores.files.digest_unreadable // []) | length' "$c" 2>/dev/null)" != "0" ]; then
+    echo "a manifest digest could not be checked at this head: $(jq -r '(.restores.files.digest_unreadable // []) | map(.path + ": " + .why) | join("; ")' "$c")"; return 0
+  fi
+  jq -r '(.restores.files.entries // [])[] | .path' "$c" 2>/dev/null | sed '/^[[:space:]]*$/d' | sort -u > "$dir/manifest_paths.txt"
+  missing=$(comm -23 "$dir/refused_paths.txt" "$dir/manifest_paths.txt")
+  if [ -n "$missing" ]; then
+    echo "the manifest for run $run does not list a path the refusal names: $(printf '%s' "$missing" | tr '\n' ' ')"; return 0
+  fi
   if ! lane_go_at_head "$dir/comments.json" "$head" "$run" "$dir/refused_paths.txt"; then
     echo "no lane GO names $head: a GO clears nothing unless its APPROVED BY names a registered approver lane and its body quotes this run and every refused path"; return 0
   fi
@@ -3081,7 +3292,7 @@ revert_refusal() {
     rc=0
   fi
   if [ "$cleared" = 1 ]; then
-    echo "RESTORES-ON-PURPOSE: the revert refusal is cleared for $(jq -r '(.restores.paths // []) | length' "$dir/pr.json") path(s): run $(jq -r '.restores.run' "$dir/pr.json") ran at the base head and completed, and a lane GO names $head."
+    echo "RESTORES-ON-PURPOSE: the revert refusal is cleared for $(jq -r '(.restores.paths // []) | length' "$dir/pr.json") path(s): run $(jq -r '.restores.run' "$dir/pr.json") ran at the base head and completed, its manifest at tool/restore_paths/$(jq -r '.restores.run' "$dir/pr.json").txt records $(jq -r '(.restores.files.entries // []) | length' "$dir/pr.json") file(s) with digests and lists every refused path, and a lane GO names $head."
   fi
   return $rc
 }
@@ -3300,7 +3511,7 @@ live() {
   local restores_json='null'
   if [ "$(printf '%s' "${reverts:-[]}" | jq 'length' 2>/dev/null || echo 0)" -gt 0 ]; then
     printf '%s' "$pr" | jq -r '.body // ""' > "$dir/pr_body.txt"
-    restores_json=$(restore_evidence "$api" "$base_sha" "$dir/pr_body.txt")
+    restores_json=$(restore_evidence "$api" "$base_sha" "$head" "$dir/pr_body.txt")
   fi
 
   # The carry is asked for explicitly, never inferred: --carry-from names the head whose verdicts the

@@ -614,7 +614,18 @@ def compare(text, stated, facts, tree_ref='origin/master'):
         findings.append('COLLISION_TOTAL: section 5 lists %s as a collision and the printed total does '
                         'not count them' % uncounted)
     check('section 9 heading vs its rows', stated['sec9'], len(rows9), 'rows in section 9')
+    # DERIVED FROM THE TREE, not from the sentence. Until this was fixed the "derived" column here was
+    # len(above_list) - the length of the list printed in the same sentence - so the line read "stated 6
+    # derived 6 ok" while saying nothing about the tree. A check whose two sides are the same sentence is
+    # not a check: it agrees with whoever wrote it, which is the 202-row failure in miniature.
     check('THE LINE: migrations above the high-water',
+          stated['above_n'], len(facts['above_high_water']),
+          "git ls-tree -r --name-only <tree-ref> supabase/migrations/ | sed 's#.*/##' "
+          "| grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, \"\", n); if (n + 0 > %d) print n }' "
+          "| sort -n -u | wc -l" % stated['above_hw'])
+    # And the sentence against itself: a count that does not match the list beside it is a typo in the
+    # sentence. This is internal consistency only - it says nothing about the tree, and the label says so.
+    check('THE LINE: its count vs the numbers it lists (internal, not the tree)',
           stated['above_n'], len(stated['above_list']), 'the numbers listed in that sentence')
     check('THE LINE: the high-water it names', stated['above_hw'], facts['high_water'],
           'the high-water this run was given (LEDGER_HIGH_WATER, default 1422)')
@@ -1118,6 +1129,20 @@ name in 5b (1600), and **0** in 5c (none).
     _, findings = compare(bad3, parse_counts(bad3), facts)
     if not any('does not hold arithmetically' in f for f in findings):
         failures.append('an identity that does not hold should be a finding, got: %s' % findings)
+
+    # THE LINE'S COUNT AGAINST THE TREE, not against its own list. The case is a sentence that is
+    # internally perfect - it says 2 and lists two numbers - and wrong about the tree, which holds one.
+    # Before this case existed the checker printed "stated 2 derived 2 ok" for it, because the derived
+    # side was the length of the list in the same sentence.
+    bad_line = good.replace('**1 migrations in the tree above production\'s high-water of 1406: 1407.**',
+                            '**2 migrations in the tree above production\'s high-water of 1406: 1407 and 1408.**')
+    if bad_line == good:
+        failures.append('the THE-LINE case could not be built: its sentence is not in the fixture')
+    else:
+        _, findings = compare(bad_line, parse_counts(bad_line), facts)
+        if not any('THE LINE: migrations above the high-water' in f for f in findings):
+            failures.append('a THE-LINE count that disagrees with the tree must be a finding naming that '
+                            'check, got: %s' % findings)
 
     # THE HOLD THIS CASE COMES FROM. v245's parity paragraph kept the old pair while the summary and both
     # headings moved; a checker that reads one restatement of a figure agrees with whoever wrote it.

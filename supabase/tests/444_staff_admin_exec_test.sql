@@ -43,52 +43,102 @@ insert into public.branches(id, merchant_id, name, is_primary) values
 -- ============ 0) is_cashier_type: exactly-one, disjoint, exhaustive (#264) ====
 DO $$
 DECLARE
+  -- TWO CHAINS, and the world decides what is asserted. This file runs in both, so neither half may
+  -- be written against one of them:
+  --   chain A, master: 1387 created public.shop_types and rebuilt is_cashier_type to read it, so the
+  --     function is STABLE and the registry is the list. merchants_type_check is gone.
+  --   chain B, supabase/harness/444_harness.sh: 439..444 on a clone of h435_template. There 444
+  --     itself creates is_cashier_type over a literal array, IMMUTABLE, and public.shop_types does
+  --     not exist - only 1387 creates it, far above 444. The list is merchants_type_check.
+  -- The branch is on to_regclass('public.shop_types'), which is the fact that differs, and each
+  -- branch asserts its own volatility and its own population. Neither branch skips an assertion:
+  -- the registry half is pinned at 46 keys and exact per-surface sets before the loop runs, and the
+  -- harness half pins the CHECK's 44 values and the exact cashier set among them.
+  -- Reading the registry makes the loop agree with is_cashier_type by construction, which is its
+  -- weakness as well as its point: the two assertions that follow are what close it, and deleting
+  -- them leaves a loop that proves only that the function agrees with whatever the table says.
   v_cashier text[] := ARRAY[
     'restaurant','cafe','juice_shop','bakery','sweets','grocery','supermarket',
     'fruits','vegetables','butcher','meat','seafood','dairy','spices','general',
     'electronics','mobile','fashion','clothing','shoes','accessories','perfumes',
-    'flowers','petShop','furniture','home'];
+    'flowers','petShop','furniture','home','food','advertising','pharmacy'];
   v_simple text[] := ARRAY[
-    'food','service','home_services','plumbing','electrical','cleaning','handyman',
+    'service','home_services','plumbing','electrical','cleaning','handyman',
     'carpentry','ac_maintenance','painting','pest_control','appliance_repair',
-    'doctor','clinic','fitness','carwash','gas','other','pharmacy'];
-  v_def text;
-  v_vals text[];
+    'doctor','clinic','fitness','carwash','gas','other'];
   v_val text;
+  v_registry boolean;
+  v_vals text[];
+  v_def text;
+  v_cb text[];
 BEGIN
-  -- 445 flips food to cashier-eligible (owner decision) and its CHECK
-  -- drops pharmacy/has juice_shop; under the 445 chain (detected via
-  -- is_simple_service_type) the expected partition follows 445.
-  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-             WHERE n.nspname = 'public' AND p.proname = 'is_simple_service_type') THEN
-    v_cashier := v_cashier || ARRAY['food'];
-    v_simple := ARRAY[
-      'service','home_services','plumbing','electrical','cleaning','handyman',
-      'carpentry','ac_maintenance','painting','pest_control','appliance_repair',
-      'doctor','clinic','fitness','carwash','gas','other'];
+  -- STABLE, not IMMUTABLE: 1387 rebuilt is_cashier_type to read public.shop_types, and a function
+  -- that reads a table cannot be IMMUTABLE. This assertion caught that change when it happened,
+  -- which is what it is for; it is now the assertion that is out of date, not the function. Do not
+  -- "restore" the IMMUTABLE half - SECURITY INVOKER is still true and is the half worth pinning.
+  v_registry := to_regclass('public.shop_types') IS NOT NULL;
+
+  IF v_registry THEN
+    -- CHAIN A: 1387's world.
+    ASSERT (SELECT NOT p.prosecdef AND p.provolatile = 's'
+              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public' AND p.proname = 'is_cashier_type'),
+      'chain A: is_cashier_type must be STABLE SECURITY INVOKER (STABLE because it reads public.shop_types)';
+  ELSE
+    -- CHAIN B: 444's own world, where the function is IMMUTABLE over a literal array.
+    ASSERT (SELECT NOT p.prosecdef AND p.provolatile = 'i'
+              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+             WHERE n.nspname = 'public' AND p.proname = 'is_cashier_type'),
+      'chain B: 444 creates is_cashier_type IMMUTABLE over a literal array and public.shop_types does not exist here';
   END IF;
-  ASSERT (SELECT NOT p.prosecdef AND p.provolatile = 'i'
-            FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-           WHERE n.nspname = 'public' AND p.proname = 'is_cashier_type'),
-    'is_cashier_type must be IMMUTABLE SECURITY INVOKER';
   ASSERT NOT (v_cashier && v_simple), 'cashier/simple lists overlap';
-  SELECT pg_get_constraintdef(oid) INTO v_def FROM pg_constraint
-   WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass;
-  SELECT array_agg(m[1]) INTO v_vals
-    FROM regexp_matches(v_def, '''([a-zA-Z_]+)''::text', 'g') AS m;
-  ASSERT v_vals IS NOT NULL AND cardinality(v_vals) >= 40, 'could not parse merchants_type_check';
-  FOREACH v_val IN ARRAY v_vals LOOP
+
+  IF v_registry THEN
+  -- the population, pinned: 46 keys, and each surface exactly the set above. Exact equality, not a
+  -- count and not a subset, so a registry that loses a row, gains one, or moves one between surfaces
+  -- reds here before the loop below can iterate a smaller world.
+  ASSERT (SELECT cardinality(array_agg(key)) FROM public.shop_types) = 46,
+    format('444: shop_types holds %s keys, expected 46 - the registry gained or lost a row',
+           (SELECT count(*) FROM public.shop_types));
+  ASSERT (SELECT array_agg(key ORDER BY key) FROM public.shop_types WHERE surface = 'cashier')
+         = (SELECT array_agg(k ORDER BY k) FROM unnest(v_cashier) k),
+    format('444: the cashier surface does not match the pinned set: %s',
+           (SELECT string_agg(key, ',') FROM public.shop_types WHERE surface = 'cashier'));
+  ASSERT (SELECT array_agg(key ORDER BY key) FROM public.shop_types WHERE surface = 'simple_service')
+         = (SELECT array_agg(k ORDER BY k) FROM unnest(v_simple) k),
+    format('444: the simple_service surface does not match the pinned set: %s',
+           (SELECT string_agg(key, ',') FROM public.shop_types WHERE surface = 'simple_service'));
+  FOREACH v_val IN ARRAY (SELECT array_agg(key ORDER BY key) FROM public.shop_types) LOOP
     ASSERT (v_val = ANY (v_cashier)) <> (v_val = ANY (v_simple)),
       'type in neither or both partitions: ' || v_val;
     ASSERT public.is_cashier_type(v_val) = (v_val = ANY (v_cashier)),
       'is_cashier_type mismatch for type: ' || v_val;
   END LOOP;
-  FOREACH v_val IN ARRAY (v_cashier || v_simple) LOOP
-    ASSERT v_val = 'juice_shop' OR v_val = ANY (v_vals),
-      'partition entry not in merchants_type_check: ' || v_val;
+  ELSE
+  -- CHAIN B: the list is merchants_type_check, which 444's world still carries. The population is
+  -- pinned the same way: 44 values, and the cashier set among them exactly the keys above minus the
+  -- four chain B does not have - food (simple here), pharmacy and advertising (not in the CHECK),
+  -- and juice_shop (not in the CHECK, asserted separately below).
+  ASSERT EXISTS (SELECT 1 FROM pg_constraint
+                  WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass),
+    'chain B: merchants_type_check is the type list in this chain and it is missing';
+  SELECT pg_get_constraintdef(oid) INTO v_def
+    FROM pg_constraint WHERE conname = 'merchants_type_check' AND conrelid = 'public.merchants'::regclass;
+  SELECT array_agg(m[1]) INTO v_vals
+    FROM regexp_matches(v_def, '''([a-zA-Z_]+)''::text', 'g') AS m;
+  ASSERT cardinality(v_vals) = 44,
+    format('chain B: merchants_type_check holds %s values, expected 44', cardinality(v_vals));
+  v_cb := (SELECT array_agg(k ORDER BY k) FROM unnest(v_cashier) k
+            WHERE k <> ALL (ARRAY['food','advertising','pharmacy','juice_shop']));
+  ASSERT (SELECT array_agg(v ORDER BY v) FROM unnest(v_vals) v WHERE public.is_cashier_type(v)) = v_cb,
+    'chain B: the keys is_cashier_type calls cashier are not the expected set for this chain';
+  FOREACH v_val IN ARRAY v_vals LOOP
+    ASSERT public.is_cashier_type(v_val) = (v_val = ANY (v_cb)),
+      'chain B: is_cashier_type mismatch for type: ' || v_val;
   END LOOP;
+  END IF;
   ASSERT public.is_cashier_type('juice_shop') IS TRUE,
-    'juice_shop is cashier-eligible (not in merchants_type_check)';
+    'juice_shop is cashier-eligible: it is in the function''s list and not in the merchants type constraint';
   ASSERT public.is_cashier_type(NULL) IS FALSE, 'NULL must fail closed';
   ASSERT public.is_cashier_type('nonsense') IS FALSE, 'unknown type must fail closed';
   ASSERT public.is_cashier_type('RESTAURANT') IS FALSE, 'case-sensitive by design';

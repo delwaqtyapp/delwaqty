@@ -122,8 +122,7 @@ BEGIN
   v_expected := GREATEST(now(), v_from) + interval '1 month';
   v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
   -- now() is the transaction timestamp, so the two calls see the same instant and the numbers agree
-  -- exactly; the one-day slack below is for a reference clock that ticks between the grant and the
-  -- read, not for the month arithmetic, which is computed rather than assumed.
+  -- exactly. There is no slack: the month arithmetic is computed rather than assumed.
   ASSERT (public.cashier_my_subscription()->>'days_left')::int = v_days,
     format('624F: stacking: days_left %s, but the same month arithmetic gives %s days (expires %s, stacked from %s)',
            public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);

@@ -80,6 +80,7 @@ supabase/tests/1411_admin_scope_guard_test.sql	14
 supabase/tests/1415_merchants_fulfillment_change_cannot_strand_test.sql	6
 supabase/tests/1423_pos_stock_numeric_stock_quantity_test.sql	26
 supabase/tests/1434_zero_hold_settles_test.sql	2
+supabase/tests/1444_cashier_shop_owner_parameter_test.sql	1
 supabase/tests/389_app_invitations_test.sql	27
 supabase/tests/390_checkout_transitions_test.sql	7
 supabase/tests/391_provider_provisioning_test.sql	13

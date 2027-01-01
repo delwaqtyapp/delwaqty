@@ -26,10 +26,56 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Safe to cancel here specifically: this workflow publishes no required context. The six required
+  # ones are Analyze & Format, Test, Secret scan and pgTAP RLS negative tests (ci.yml),
+  # adr-convention, and verdict-lanes (merge-gate.yml), and none of them is a job in this file, so a
+  # cancelled run here can never leave a cancelled required check on a pull request. That is not a
+  # promise to trust: tool/check_cancellable_workflows.py fails if a required context's job is ever
+  # moved into this file, and workflow-lint.yml runs it on every pull request.
+  #
+  # WHAT IT SAVES, MEASURED. Step 10 of the self-test job below - the mutant sweep - is the most
+  # expensive thing in the merge path: 2h 28m 02s at 70b15161 (17:40:17Z to 20:08:19Z), 1h 47m 21s
+  # on the push run at a84bb531 (17:38:06Z to 19:25:27Z), 1h 31m 06s at c943b5c1 (16:02:01Z to
+  # 17:33:07Z) and 1h 10m 43s at run 51421201099, the last recorded against the step itself. The pair
+  # that started two minutes apart is a84bb531 and 70b15161, and the longer of those two is 38%
+  # longer; across all four the spread is 70 to 148 minutes, a factor of 2.1. So the cost is real and
+  # it moves by more than double. A
+  # push that supersedes an in-flight run spends that whole sweep on a head nobody can merge, which
+  # is the work cancel-in-progress exists to throw away.
+  # merge-gate.yml cancels nothing, on purpose and with its own measurements: there a cancelled
+  # suite swallows a verdict. Here there is no verdict to swallow.
+  #
+  # THE EVENT NAME IS IN THE GROUP, and the first version of this block did not have it. For
+  # pull_request github.ref is refs/pull/<n>/merge, so branches cannot cancel each other on the ref
+  # alone - but a push to master and the nightly schedule both carry refs/heads/master and shared one
+  # group. The race job runs only on schedule, so a push to master landing while the nightly is in
+  # flight would cancel the night, and the replacement run skips the race job: the fifty repeats and
+  # the reporter step that opens or closes the nightly issue would never finish, and nothing would
+  # say so. merge-gate.yml:130 carries the same element for the same class of reason, and its own
+  # comment records the measurement: run 48474726832, event pull_request at head acdaf52c, created
+  # 2026-12-10T04:48:26Z and cancelled at 04:48:33Z - seven seconds - by a comment run that shared
+  # its group. Within one event name the group still cancels: two pushes to the same pull request
+  # supersede each other, which is the case this block is for.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
 jobs:
   self-test:
     name: Merge gate self-test
     runs-on: ubuntu-latest
+    # 240 MINUTES, CHOSEN, NOT DEFAULTED. A job with no bound gets GitHub's six hours, and while this
+    # job runs its log cannot be read - the logs endpoint answers BlobNotFound until the job
+    # completes - so a step that hangs prints nothing anybody can fetch and reads as a job still
+    # running. The bound is what turns that into a signal, and that is what it is for: a hang
+    # detector, not a target for a slow sweep.
+    # 240 because the sweep is measured at 1h 10m 43s, 1h 47m 21s and 2h 28m 02s, and the two later
+    # figures are the same step in two runs started two minutes apart - a 40% spread, so a bound set
+    # close to the worst observation would cancel real sweeps. Four hours leaves 92 minutes over the
+    # worst of them and still ends a hang at two thirds of the default's cost.
+    # If a legitimate sweep ever needs more than this, raise the number in a change that says why.
+    # Deleting the bound to get a green puts the six-hour hole back.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:

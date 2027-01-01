@@ -190,6 +190,81 @@ If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
 file.
 
+## Un-holding the cashier and returns block
+
+The block applies by number like every other. Two of its files are coupled, and
+the coupling only shows up when one of them has already run.
+
+`1387_shop_types_registry.sql` must be applied before
+`1444_cashier_shop_owner_parameter.sql`. 1444 tolerates a database that has never
+run 1387: it asks whether `public.shop_types_registry` exists and takes the 1381
+path when it does not. 1387 does not tolerate 1444's delegating wrapper.
+
+### The refusal
+
+```
+ERROR:  shop_types_registry: cashier_create_shop drifted from the 1381 body (md5 8bb0b09c..., length 355), aborting
+```
+
+Exit 3, one transaction, nothing applied. 1387 rewrites the two-argument
+`cashier_create_shop` body and refuses to rewrite a body it does not recognise. It
+recognises the 1381 body it was written against. A body at md5 `8bb0b09c`, length
+355, is 1444's delegating wrapper, so 1444 has already run on this database and
+1387 is being applied out of order.
+
+### Which body is live
+
+```sql
+SELECT md5(prosrc), length(prosrc)
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
+  AND pg_get_function_identity_arguments(p.oid) = 'p_name text, p_type text';
+```
+
+| md5 | length | what it is | 1387 will |
+| --- | --- | --- | --- |
+| `98e08cea` | 2778 | the 1381 body | accept it |
+| `727cca2a` | 5135 | 1387's own body | notice it has already run |
+| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse |
+
+### The sequence that clears it
+
+1. Roll back 1444 (`rollback/1444_cashier_shop_owner_parameter_rollback.sql`). It
+   restores the door to `727cca2a` / 5135, which is 1387's body.
+2. Apply `1387_shop_types_registry.sql`. It recognises its own body and proceeds.
+3. Apply `1444_cashier_shop_owner_parameter.sql` again.
+
+### Both orders, and the case nothing exercises
+
+| case | result | database |
+| --- | --- | --- |
+| 1387's rollback while 1444 is applied | rc 3, `cashier_create_shop body drifted; this rollback was written for the 1387 body only`, nothing applied | chain at `c8126999f` + 1444 |
+| the same rollback, same chain, no 1444 | rc 0 | chain at `c8126999f` |
+| 1444's rollback alone, 1387 applied | rc 0, door back at `727cca2a` / 5135 | chain + 1444 |
+| 1444's rollback, then 1387's | rc 0 and rc 0, door ends at `98e08cea` / 2778 | chain + 1444 |
+
+Nothing in the tree exercises the forward case. 1387's test runs its own rollback
+(`supabase/tests/1387_shop_types_registry_test.sql:1051`), but only on a chain
+where 1444 is absent, and `1444_cashier_shop_owner_parameter_test.sql` has no
+rollback step at all. The refusal above is a runbook fact, not a tested one.
+
+### Two limits on the measurement
+
+1444's rollback carries one pre-image for this door, 1387's body, and restores it
+whether or not 1387 was ever applied. On a chain with 1444 applied and 1387 never
+run, it exits 0 and the door comes back at `727cca2a` / 5135. That body is proven
+not to fail on the objects it names, which all exist there (`cashier_accounts`,
+`merchants`, `shop_types`, `users`); it is **not** proven to be the correct
+pre-image for such a database. What would settle it is a column-level check of
+that body against that schema, and that check has not been done. An operator
+should treat that line as reasoned, not proved.
+
+That measurement also needed a copy of the rollback with its `rollback_records`
+block removed, because the harness used for it runs as a role that cannot touch
+`schema supabase_migrations`. This entry therefore claims nothing about the
+records block in that scenario, and the thing measured there is not byte for byte
+the thing that ships.
+
 ## Verified unapplied set on prod (2026-11-25)
 
 Reconciled version-by-version against `schema_migrations` (338 applied

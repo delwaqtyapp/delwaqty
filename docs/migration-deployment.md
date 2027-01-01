@@ -235,7 +235,7 @@ WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
 | --- | --- | --- | --- | --- |
 | `98e08cea` | 2778 | the 1381 body | accept it | restore it |
 | `727cca2a` | 5135 | 1387's own body | refuse: the pre-image guard at lines 146-149 raises the drift exception naming `727cca2a` / 5135, before the objects-already-exist guard at line 191 is ever reached | notice it is its own body and proceed |
-| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse, exit 3 | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
+| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse - psql returns 3 for the script error under `ON_ERROR_STOP`, and the applier reports 1 when the registry shows the version did not land | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
 
 Every md5 here is over the body as PostgreSQL stores it in `prosrc`, including the
 newlines immediately inside the dollar quote. Hash the text without them and every

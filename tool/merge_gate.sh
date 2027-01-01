@@ -29,12 +29,13 @@
 # neither of them the producing lane. It does not mean two different lanes signed, and it must not
 # be read as one until a lane's identity is verifiable independently of the text it writes.
 #
-# THE CHECK NAMED "gate script" IS THE JOB, NOT THE VERDICT. The verdict is `verdict-lanes`, written
-# by this script through the API. The workflow's jobs are named "gate script" and "gate script
-# (dispatch)", and their conclusion says that the job finished, not that the head passed: a green
-# "gate script" on an unsigned head means the gate ran and found nothing to judge. The workflow
-# header says this; nothing in a check list does, and a reader of a check list believes the check's
-# name.
+# THE REQUIRED CHECK IS THE JOB NAMED "verdict-lanes", AND THIS SCRIPT NO LONGER WRITES IT. The
+# workflow runs this script and concludes the check with its verdict: success when the verdicts at
+# the head pass, failure when they refuse it or when none names it. Nothing here writes a check run
+# through the API any more - a row written that way lands in whichever suite the API picks and does
+# not count toward a required check, which is the failure the workflow header cites. A green
+# "verdict-lanes" therefore means the verdicts passed; a red one means either that they refused the
+# head or that none names it, and the job's summary says which.
 #
 # THE GATE JUDGES AT THE MOMENT IT RUNS. It reads the required contexts once, and nothing re-runs it
 # when one of them changes afterwards: the workflow triggers on pull_request, issue_comment and
@@ -130,7 +131,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_id_raw_reader hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo hold_id_no_producer hold_id_producer no_hold_id_answer no_hold_lane_registry no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
+MUTANT_NAMES="anchor_underived_conclusion anchor_renamed_job baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_id_raw_reader hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo hold_id_no_producer hold_id_producer no_hold_id_answer no_hold_lane_registry no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring wf_always_step wf_dispatch_not_on_rerun"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1226,6 +1227,18 @@ job_block() { # <workflow> <job id> -> that job's lines
 assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate is anchored
   local wf=$1 script=$2 gjob rjob base bad=0 nco nref
   if [ "$MUTANT" = "no_anchoring" ]; then return 0; fi
+  # These two break the WORKFLOW this assertion is handed rather than the rule, so the case that
+  # expects the real file to be anchored (zaa) goes red. They are the proof that the rule is not a
+  # comment: renaming the job, or stopping the job's conclusion from coming from the gate, has to be
+  # caught by the rule and not only by a reviewer reading the diff.
+  if [ "$MUTANT" = "anchor_renamed_job" ] || [ "$MUTANT" = "anchor_underived_conclusion" ]; then
+    local mwf="${TMPDIR:-/tmp}/anchor_mut_$MUTANT.yml"
+    case "$MUTANT" in
+      anchor_renamed_job) sed '0,/^    name: verdict-lanes$/s//    name: gate script/' "$1" > "$mwf" ;;
+      anchor_underived_conclusion) sed 's|bash tool/merge_gate.sh --pr |bash tool/merge_gate.sh --check |' "$1" > "$mwf" ;;
+    esac
+    wf=$mwf
+  fi
   if [ ! -r "$wf" ]; then echo "REFUSED: $wf is not readable, so the anchoring of the gate cannot be checked"; return 1; fi
   if [ ! -r "$script" ]; then echo "REFUSED: $script is not readable, so the registry it reads cannot be checked"; return 1; fi
 
@@ -1236,9 +1249,22 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # on zad, both measured 2026-12-15. Same lesson as is_money above: capture first, then test.
   if [ -z "$gjob" ]; then
     echo "REFUSED: $wf has no 'gate' job, so there is nothing whose checkout can be pinned"; bad=1
-  elif ! grep -q 'check-runs' <<<"$gjob"; then
-    echo "REFUSED: the 'gate' job in $wf does not write a check run, so it is not the job that sets the verdict. This would be pinning a job that decides nothing"; bad=1
   else
+    # THE JOB IS THE REQUIRED CHECK. This used to be anchored by "the gate job writes a check run",
+    # because the verdict was published through the API. The required check is now the job's own
+    # conclusion, so the anchor asks what this design answers: the job that decides the verdict is
+    # the job NAMED the required context, and its conclusion comes from the gate's own decision.
+    # The old literal was not wrong when it was written; it was the mechanism of that day, and a
+    # rule that keeps asserting a retired mechanism refuses the workflow it is supposed to anchor.
+    if ! grep -qE '^[[:space:]]+name:[[:space:]]*verdict-lanes[[:space:]]*$' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf is not named verdict-lanes, so the job that decides the verdict is not the job whose conclusion is the required context"; bad=1
+    fi
+    if ! grep -qE 'bash tool/merge_gate\.sh --pr ' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf does not run the gate, so its conclusion is not the gate's decision"; bad=1
+    fi
+    if ! grep -qE '^[[:space:]]*exit 1 ;;' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf has no path that concludes failure, so a red verdict cannot reach the required check"; bad=1
+    fi
     nco=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' <<<"$gjob" || true)
     if [ "${nco:-0}" -ne 1 ]; then
       echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
@@ -1280,6 +1306,27 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # sha is not a checkout of it.
   if grep -qE '^[[:space:]]+ref:.*(pull_request\.head\.sha|pull_request\.merge_commit_sha|github\.head_ref|refs/pull/|github\.sha[^a-z])' <<<"$(sed 's/#.*//' "$wf")"; then
     echo "REFUSED: $wf checks out a pull request head in a ref:. The tree that judges a pull request must not be the pull request's own"; bad=1
+  fi
+
+  # EXACTLY ONE JOB MAY CARRY THE NAME. Two jobs named verdict-lanes publish two rows under one
+  # required context, and which one the merge reads is an ordering nobody wrote down - the same
+  # defect as the API publisher, reached through the job name instead of the API.
+  named=$(awk '
+    /^jobs:[[:space:]]*$/ { inj=1; next }
+    inj && /^[^ #]/ { inj=0 }
+    inj && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { j=$0; sub(/^  /,"",j); sub(/:.*/,"",j); next }
+    inj && /^    name:[[:space:]]*verdict-lanes[[:space:]]*$/ { print j }
+  ' "$wf")
+  namedn=$(grep -c . <<<"$named")
+  if [ "$namedn" != 1 ] || [ "$named" != gate ]; then
+    echo "REFUSED: $wf names $namedn job(s) verdict-lanes ($(printf '%s' "${named:-none}" | tr '\n' ' ')); the required context must be carried by the gate job and nothing else"; bad=1
+  fi
+
+  # A SECOND PRODUCER IS STILL A REFUSAL. The rule exists because two rows with one name in one
+  # suite make the required check ambiguous, the later row winning by an ordering nobody wrote down.
+  # That failure does not care which mechanism wrote the rows, so this check does not either.
+  if grep -q 'check-runs' <<<"$(sed 's/#.*//' "$wf")"; then
+    echo "REFUSED: $wf writes a check run through the API. The required check is the job's own conclusion, and a second producer leaves two rows with one name"; bad=1
   fi
 
   rjob=$(job_block "$wf" verdict-report-on-comment)
@@ -2292,6 +2339,10 @@ PRODUCED BY: |" 2)" \
   anchor_case "zaa2 the same file with the base output pinned is anchored too" 0 "$tmp/wf_base.yml" "$GS"
   sed 's/\.base\.sha/.head.sha/' "$tmp/wf_base.yml" > "$tmp/wf_basehead.yml"
   anchor_case "zah a base resolved from a head is refused, though the ref line is unchanged" 1 "$tmp/wf_basehead.yml" "$GS"
+  awk '/^  verdict-report-on-comment:/{print "  verdict-lanes-copy:"; print "    name: verdict-lanes"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: echo x}]"} {print}' "$GW" > "$tmp/wf_dupname.yml"
+  anchor_case "zai a second job carrying the required context's name is refused" 1 "$tmp/wf_dupname.yml" "$GS"
+  awk '/^  verdict-report-on-comment:/{print "  sneaky:"; print "    name: sneaky"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: \"gh api -X POST repos/x/check-runs\"}]"} {print}' "$GW" > "$tmp/wf_apiwriter.yml"
+  anchor_case "zaj a job that writes a check run through the API is refused, whoever it is" 1 "$tmp/wf_apiwriter.yml" "$GS"
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
@@ -2546,11 +2597,28 @@ PRODUCED BY: |" 2)" \
   if [ "$(fallback_step_decision "${BASH_SOURCE[0]}" failure)" = PUBLISH ]; then pass=$((pass+1)); echo "PASS  zc7 the step decision reaches the function and publishes a genuine death"
   else failn=$((failn+1)); echo "FAIL  zc7 the step decision did not reach the function"; fi
   wf="${BASH_SOURCE[0]%/*}/../.github/workflows/merge-gate.yml"
-  zc4=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/if: /{print; exit}' "$wf")
-  if printf '%s' "$zc4" | grep -q 'always() && !cancelled() && steps.gate.outcome' && grep -q -- '--fallback-step-decide' "$wf" && grep -q '|| decision=ERROR' "$wf"; then
-    pass=$((pass+1)); echo "PASS  zc4 the fallback step carries !cancelled() and asks the decision function"
+  # Mutants that edit the WORKFLOW, for the cases below that read it directly. The claim in each is
+  # about a job a later edit could change, so the proof has to be an edit to that job and not to the
+  # rule that reads it.
+  case "$MUTANT" in
+    wf_always_step)
+      awk '/^    steps:$/ && !done {print; print "      - name: Conclude the run whatever the gate said"; print "        if: always()"; print "        run: echo concluded"; done=1; next} {print}' "$wf" > "${TMPDIR:-/tmp}/wf_always_step.yml"
+      wf="${TMPDIR:-/tmp}/wf_always_step.yml" ;;
+    wf_dispatch_not_on_rerun)
+      sed "s/^    if: (github.event_name == 'issue_comment' && github.event.issue.pull_request) || github.event_name == 'workflow_dispatch'$/    if: github.event_name == 'issue_comment' \&\& github.event.issue.pull_request/" "$wf" > "${TMPDIR:-/tmp}/wf_dispatch.yml"
+      wf="${TMPDIR:-/tmp}/wf_dispatch.yml" ;;
+  esac
+  # zc4 used to pin the publishing fallback's if: - the step that concluded the check when the job
+  # died before publishing. That step is retired with the API publisher: the check IS the job's
+  # conclusion now, so a step that runs after a red gate is a step that can mask it. The property
+  # that survives is the absence of any such step in the gate job, asserted against always(),
+  # failure() and cancelled(), which are the three ways a step runs when the gate did not succeed.
+  gjob_wf=$(job_block "$wf" gate)
+  zc4=$(printf '%s\n' "$gjob_wf" | sed 's/#.*//' | grep -E '^[[:space:]]*(-[[:space:]]+)?if:.*(always\(\)|failure\(\)|cancelled\(\))' | head -3)
+  if [ -z "$zc4" ]; then
+    pass=$((pass+1)); echo "PASS  zc4 the gate job has no step that runs when the gate did not succeed"
   else
-    failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
+    failn=$((failn+1)); echo "FAIL  zc4 a step in the gate job runs regardless of the gate's decision (${zc4})"
   fi
   # zc11: the dispatch entry point has its own concluding step. Measured 2026-12-25: gate-dispatch
   # runs the gate step and nothing after it, so a dispatch whose gate step exits 1 (or whose script
@@ -2558,13 +2626,20 @@ PRODUCED BY: |" 2)" \
   # check-run created and never concluded is worse than one that concludes red. The step is asserted
   # separately from zc4 because zc4's awk stops at the first step of that name - the gate job's - and
   # would pass with the dispatch step missing entirely.
-  zc11=$(awk '/^  gate-dispatch:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
-  if printf '%s' "$zc11" | grep -q 'name: Conclude the run if this dispatch died before publishing' \
-     && printf '%s' "$zc11" | grep -q "if: always() && !cancelled() && steps.gate.outcome != 'success'" \
-     && printf '%s' "$zc11" | grep -qx '          HEAD_SHA: ${{ inputs.head }}'; then
-    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point concludes its own check instead of leaving it at in_progress"
+  # zc11 used to read the gate-dispatch job, which this change retires: a workflow_dispatch run is
+  # attached to the default branch, so it cannot carry the row at the head. workflow_dispatch now
+  # lands on verdict-rerun-on-comment, and the properties that matter there are that it runs on the
+  # dispatch event, that it takes the head and the number from the inputs and not from a body, and
+  # that a head with no pull_request run is red rather than silent.
+  zc11=$(awk '/^  verdict-rerun-on-comment:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
+  if grep -q "github.event_name == 'workflow_dispatch'" <<<"$zc11" \
+     && grep -qF 'INPUT_HEAD: ${{ inputs.head }}' <<<"$zc11" \
+     && grep -qF 'INPUT_PR: ${{ inputs.pr }}' <<<"$zc11" \
+     && grep -q 'no pull_request run of merge-gate.yml exists at \$head' <<<"$zc11" \
+     && grep -q '^            exit 1' <<<"$zc11"; then
+    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point re-runs the gate at the head its input names, and a head with no run is red"
   else
-    failn=$((failn+1)); echo "FAIL  zc11 a dispatch whose gate step dies leaves the verdict-lanes check at in_progress (dispatch job has no concluding step)"
+    failn=$((failn+1)); echo "FAIL  zc11 the dispatch entry point does not re-run the gate at the head its input names (job missing, or the head, the number, or the red is not there)"
   fi
   # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
   # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
@@ -2952,7 +3027,11 @@ mutations() {
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag zah
+  mutate no_anchoring zab zac zad zae zaf zag zah zai zaj
+  mutate anchor_renamed_job zaa zaa2
+  mutate anchor_underived_conclusion zaa zaa2
+  mutate wf_always_step zc4
+  mutate wf_dispatch_not_on_rerun zc11
   mutate verdict_field_order zfo
   # WHICH condition fired, and how many of each. Four different failures set the same exit code, and
   # the old closing line named one of them - "A RULE HAS NO RED CASE" - for all four. On 1 Jan 2027 a

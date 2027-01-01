@@ -2928,8 +2928,8 @@ mutations() {
   mutate no_approver_registry zp zs zhold4
   mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zal6 zp7 zp9 zr zsup5
   mutate no_lane_alias zal zal2 zal3 zal4 zal5 zal6
-  mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
-  mutate no_union_subtract zh zp1 zp2 zp9 zpa
+  mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr zhold12
+  mutate no_union_subtract zh zp1 zp2 zp9 zpa zhold12
   mutate composite_approver zp5 zp7
   mutate no_missing_producer zp8 zph
   mutate no_disagreement_refusal zp9

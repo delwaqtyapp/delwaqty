@@ -6,7 +6,6 @@
 # font. Do not hand-edit an entry to make a failure go away - fix the test, or say in
 # the pull request why this file cannot.
 #
-test/breakit/breakit_captain_delivery_test.dart
 test/breakit/breakit_restaurant_header_layout_test.dart
 test/core/theme/card_depth_golden_test.dart
 test/features/admin/admin_handoff_followups_page_test.dart

@@ -10,7 +10,7 @@ import '../helpers/golden_harness.dart';
 
 void main() {
   setUpAll(() async {
-    await loadGoldenFonts(cairoWeights: const [400, 700]);
+    await loadGoldenFonts(cairoWeights: const [400, 700], materialIcons: true);
   });
 
   testWidgets('settles at 2.4s and fades only after the first route frame', (

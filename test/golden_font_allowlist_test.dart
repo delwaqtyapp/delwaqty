@@ -16,6 +16,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'helpers/source_scan.dart';
+
 const String _allowlistPath = 'test/golden_font_allowlist.txt';
 const String _assertion = 'expectEveryGlyphHasALoadedFont';
 const String _pins = 'matchesGoldenFile';
@@ -28,7 +30,10 @@ List<String> goldenFontOffenders() {
     if (entity is! File) continue;
     final path = entity.path.replaceAll(r'\', '/');
     if (!path.endsWith('.dart')) continue;
-    final source = entity.readAsStringSync();
+    // Code only: a token in a comment or a string is not a call. Without
+    // this, a file that names matchesGoldenFile in a RegExp literal reads as
+    // pinning a golden, and a file that says it has none reads as pinning one.
+    final source = stripCommentsAndStrings(entity.readAsStringSync());
     if (!source.contains(_pins)) continue;
     if (source.contains(_assertion)) continue;
     offenders.add(path);

@@ -190,6 +190,161 @@ If the ledger should ever be the rollback's, it is one change across every
 rollback plus a contract with the apply tool, never a special case inside one
 file.
 
+## Un-holding the cashier and returns block
+
+The block applies by number like every other. Two of its files are coupled, and
+the coupling only shows up when one of them has already run.
+
+`1387_shop_types_registry.sql` must be applied before
+`1444_cashier_shop_owner_parameter.sql`. 1444 tolerates a database that has never
+run 1387: it asks whether `public.shop_types` exists - `v_has_st boolean :=
+(to_regclass('public.shop_types') IS NOT NULL)` at line 74 - and takes the 1381
+path when it does not. (There is no `public.shop_types_registry` object anywhere
+in the tree; the name survives only in filenames.) 1387 does not tolerate 1444's
+delegating wrapper.
+
+### The refusal
+
+```
+ERROR:  shop_types_registry: cashier_create_shop drifted from the 1381 body (md5 8bb0b09c..., length 355), aborting
+```
+
+Exit 1: refused, and the registry shows it did not land. One transaction, nothing
+applied. The applier's four codes are 0 applied and verified, 1 refused or the
+apply failed and the registry shows it did not land, 2 usage error or a file
+refused before connecting, and 3 **outcome unknown** - the registry could not be
+read after the failure. Exit 3 is the one code that does not mean "nothing was
+applied", so it is the worst one to teach an operator to read as safe.
+
+1387 rewrites the two-argument
+`cashier_create_shop` body and refuses to rewrite a body it does not recognise. It
+recognises the 1381 body it was written against. A body at md5 `8bb0b09c`, length
+355, is 1444's delegating wrapper, so 1444 has already run on this database and
+1387 is being applied out of order.
+
+### Which body is live
+
+```sql
+SELECT md5(prosrc), length(prosrc)
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
+  AND pg_get_function_identity_arguments(p.oid) = 'p_name text, p_type text';
+```
+
+| md5 | length | what it is | the 1387 migration will | 1387's rollback will |
+| --- | --- | --- | --- | --- |
+| `98e08cea` | 2778 | the 1381 body | accept it | restore it |
+| `727cca2a` | 5135 | 1387's own body | refuse: the pre-image guard at lines 146-149 raises the drift exception naming `727cca2a` / 5135, before the objects-already-exist guard at line 191 is ever reached | notice it is its own body and proceed |
+| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse, exit 1 | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
+
+Every md5 here is over the body as PostgreSQL stores it in `prosrc`, including the
+newlines immediately inside the dollar quote. Hash the text without them and every
+figure comes out two bytes short - 5133 and 2776 instead of 5135 and 2778 - so a
+re-measurement that disagrees is worth re-checking against that before it is
+believed.
+
+### What 1387's rollback does when 1444 is applied
+
+It does **not** refuse. `rollback/1387_shop_types_registry_rollback.sql` recognises
+1444's delegating wrapper on the `ELSIF` at line 60 - md5 `8bb0b09c`, length 355 -
+prints a NOTICE that calls it a known successor rather than drift, and carries on.
+The run completes, and the two-argument door is restored to 1381's body
+(`98e08cea` / 2778) while 1444's three-argument function is still installed. That
+state is the one the rollback warns about at line 254:
+
+```
+WARNING:  shop_types_registry rollback: PARTIAL REVERT - 1444's three-argument
+cashier_create_shop(p_name, p_type, p_owner_user_id) is still installed and still
+refuses a platform owner who names no merchant, while the two-argument door now
+runs 1381's body, so the 1444 ownership fix is GONE at the door the shipped
+cashier calls. The applier never produces this - it rolls 1444 back first - but a
+hand run does, so read this line before you stop.
+```
+
+Run by hand, psql under `ON_ERROR_STOP` returns 3 for a script error like the
+migration's refusal above; the applier maps that to exit 1 when the registry shows
+the version did not land. The table cells in this page name the applier's codes
+throughout, so a 3 seen at a psql prompt is not the applier's outcome-unknown 3.
+
+A zero exit here is a completed rollback of 1387 and a half-removed 1444: the
+ownership fix is gone at the door the shipped cashier calls. Do not decide that
+from the exit status, and do not decide it by watching for one line in the
+output - run this and read two values:
+
+```sql
+SELECT
+  (SELECT md5(prosrc) FROM pg_proc
+    WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure) AS door_md5,
+  (SELECT length(prosrc) FROM pg_proc
+    WHERE oid = 'public.cashier_create_shop(text, text)'::regprocedure) AS door_len,
+  to_regprocedure('public.cashier_create_shop(text, text, uuid)') IS NOT NULL AS successor_installed;
+```
+
+`door_md5` = `98e08cea` with `door_len` = 2778 and `successor_installed` = true is
+the partial-revert state: 1387 is undone, 1381's body is on the two-argument door,
+and 1444's three-argument function is still installed. The next step is to finish
+the pair - roll back 1444 as well, or re-apply it - and then run the same query
+again, where `successor_installed` is false and `door_md5` is whatever the pair
+you chose leaves behind.
+
+For a caller that never reads output, the state is already recorded rather than
+left to a warning: the same rollback writes `supabase_migrations.rollback_records`
+with `version = '1387'` and a reason that names the partial case in words - "If
+1444 was applied, the two-argument cashier_create_shop is 1381's body again (the
+1444 ownership fix is gone at that door) while 1444's three-argument function
+remains". A scripted caller that sees rc 0 should read that row. Where
+`rollback_records` does not exist (a database predating 1038) the rollback says so
+in a NOTICE instead, because it cannot write the row there - and a script that
+reads only that table must not treat the absence as "no partial state". Absent
+means the fact cannot be read from the table here, not that there is nothing to
+report; on such a database run the query above instead.
+
+The WARNING above is therefore for the person watching a hand run; the record and
+this query are what survive a caller that does not read warnings.
+
+The rollback refuses only on a body that is neither 1387's nor 1444's wrapper,
+and that message is "cashier_create_shop body is neither the 1387 body nor the
+1444 successor wrapper (md5 %, length %) - genuine drift, refusing" at line 67.
+
+### The sequence that clears it
+
+1. Roll back 1444 (`rollback/1444_cashier_shop_owner_parameter_rollback.sql`). It
+   restores the door to `727cca2a` / 5135, which is 1387's body - measured, not
+   assumed: the body that rollback writes hashes to that md5 at that length.
+2. Apply `1387_shop_types_registry.sql`. It recognises its own body and proceeds.
+3. Apply `1444_cashier_shop_owner_parameter.sql` again.
+
+### Both orders, and the case nothing exercises
+
+| case | result | database |
+| --- | --- | --- |
+| 1387's rollback while 1444 is applied | rc 0, a NOTICE naming the 1444 wrapper as a known successor, and it ends in the PARTIAL REVERT warning above | the rollback's own bytes at master, not run |
+| the same rollback, same chain, no 1444 | rc 0 | chain as of master `c8126999f`, without 1444 |
+| 1444's rollback alone, 1387 applied | rc 0, door back at `727cca2a` / 5135 | the rollback's restored body, measured: md5 `727cca2a...` and length 5135 over the bytes it writes |
+| 1444's rollback, then 1387's | rc 0 and rc 0, door ends at `98e08cea` / 2778 | chain as of master `c8126999f`, with 1444 applied |
+
+Nothing in the tree exercises the forward case. 1387's test runs its own rollback
+(`supabase/tests/1387_shop_types_registry_test.sql:1051`), but only on a chain
+where 1444 is absent, and `1444_cashier_shop_owner_parameter_test.sql` has no
+rollback step at all. The refusal above is a runbook fact, not a tested one.
+
+### Two limits on the measurement
+
+1444's rollback carries one pre-image for this door, 1387's body, and restores it
+whether or not 1387 was ever applied. On a chain with 1444 applied and 1387 never
+run, it exits 0 and the door comes back at `727cca2a` / 5135. That body is proven
+not to fail on the objects it names, which all exist there (`cashier_accounts`,
+`merchants`, `shop_types`, `users`); it is **not** proven to be the correct
+pre-image for such a database. What would settle it is a column-level check of
+that body against that schema, and that check has not been done. An operator
+should treat that line as reasoned, not proved.
+
+That measurement also needed a copy of the rollback with its `rollback_records`
+block removed, because the harness used for it runs as a role that cannot touch
+`schema supabase_migrations`. This entry therefore claims nothing about the
+records block in that scenario, and the thing measured there is not byte for byte
+the thing that ships.
+
 ## Verified unapplied set on prod (2026-11-25)
 
 Reconciled version-by-version against `schema_migrations` (338 applied

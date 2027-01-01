@@ -50,6 +50,15 @@ def main():
               repr(annotations[-1:]))
         check("the withheld ones are announced", any("not the population" in l for l in lines),
               "no cap line in %r" % (lines[-1:] if lines else [],))
+        # THE SENTENCE'S OWN NUMBER. Asserting the length of the annotation list proves the list
+        # has that length; it does not prove the line describing it is true, and the first cut of
+        # this module said ten were annotated when nine were.
+        cap_line = [l for l in lines if "not the population" in l]
+        check("the cap line counts the findings it annotated, not the slots it used",
+              cap_line and ("%d annotated" % (gha.ANNOTATION_CAP - 1)) in cap_line[0],
+              repr(cap_line[:1]))
+        check("the cap line still states the cap itself",
+              cap_line and ("cap is %d" % gha.ANNOTATION_CAP) in cap_line[0], repr(cap_line[:1]))
 
     # Under the cap: no cap line, and the annotations are the population.
     with tempfile.TemporaryDirectory() as tmp:
@@ -78,7 +87,7 @@ def main():
     if failures:
         print("test_gha: %d failure(s)" % len(failures))
         return 1
-    print("test_gha: 10 cases ok")
+    print("test_gha: 12 cases ok")
     return 0
 
 

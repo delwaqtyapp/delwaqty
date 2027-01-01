@@ -234,10 +234,25 @@ def main(argv):
         + ["register entry %s no longer appears in the sweep - delete it; an entry that cannot be "
            "reproduced records what used to be true" % fp for fp in stale],
         heading="secret history sweep")
-    for fp in new:
-        f = found[fp]
-        print(f'::error file={f["file"]},line={f["line"]}::NEW secret finding ({f["rule"]}) in '
-              f'{f["file"]}:{f["line"]} at commit {f["commit"]} - not in the register')
+    # The file=/line= form only an annotation can carry, so these are printed here rather than
+    # through gha.report - and the cap and the withheld line are taken from that module by hand,
+    # because a page showing ten of forty and saying nothing is the defect, not the format.
+    annotations = [('file=%s,line=%s::NEW secret finding (%s) in %s:%s at commit %s - not in the register'
+                    % (found[fp]["file"], found[fp]["line"], found[fp]["rule"],
+                       found[fp]["file"], found[fp]["line"], found[fp]["commit"])) for fp in new]
+    annotations += ['::register entry %s no longer appears in the sweep - delete it; an entry that '
+                    'cannot be reproduced records what used to be true' % fp for fp in stale]
+    truncated = len(annotations) > gha.ANNOTATION_CAP
+    shown = annotations[:gha.ANNOTATION_CAP - 1] if truncated else annotations
+    for text in shown:
+        if text.startswith('::'):
+            print('::error' + text)        # already carries its own '::...' payload
+        else:
+            print('::error ' + text)       # 'file=...,line=...::...'
+    if truncated:
+        print('::error::%d finding(s) reported, %d annotated: the annotation cap is %d. The full '
+              'list is in this step\'s summary, and the annotations are not the population.'
+              % (len(annotations), gha.ANNOTATION_CAP - 1, gha.ANNOTATION_CAP))
     for fp in stale:
         print(f'::error::register entry {fp} no longer appears in the sweep - delete it; an entry '
               f'that cannot be reproduced records what used to be true')

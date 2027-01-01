@@ -9,6 +9,11 @@ leaving the truncation to the platform, where it is silent.
 Every check that emits findings calls `report()` instead of printing annotations in a loop. A
 check added later gets the behaviour by calling it, which is the point: the rule is in one place
 rather than in nine.
+
+ONE EXCEPTION, and it is named here rather than left for a reader to find: check_secret_history
+prints its own annotations, because each one carries file= and line= which only that form can
+express. It takes the cap and the withheld line from this module by hand (CAP_HANDLED_BY_CALLER
+below says which callers do that), so the rule still holds for it - it is just not one call.
 """
 import os
 import sys
@@ -17,6 +22,10 @@ import sys
 # 24 findings rendered 16 of them (11 errors and 5 warnings), and the number is the platform's,
 # not ours - so this constant is a limit we reproduce, not one we chose.
 ANNOTATION_CAP = 10
+
+# The callers that print annotations themselves rather than through report(), and take the cap and
+# the withheld line from here by hand. One name, so the sentence above can be checked against it.
+CAP_HANDLED_BY_CALLER = ("check_secret_history",)
 
 
 def report(findings, kind="error", heading="findings", cap=ANNOTATION_CAP, stream=None):
@@ -35,9 +44,12 @@ def report(findings, kind="error", heading="findings", cap=ANNOTATION_CAP, strea
     if truncated:
         # Said as a finding of its own rather than as a footnote: a reader who counts the
         # annotations and stops has read a sample, and this is the line that tells them so.
+        # cap - 1, not cap: one of the cap's slots is the sentence itself, so the number of
+        # FINDINGS annotated is one fewer. Saying ten when nine were shown is the same defect
+        # this module exists to remove, one layer in.
         print("::%s::%d finding(s) reported, %d annotated: the annotation cap is %d. The full list "
               "is in this step's summary, and the annotations are not the population."
-              % (kind, len(findings), cap, cap), file=out)
+              % (kind, len(findings), cap - 1, cap), file=out)
     write_summary(findings, heading=heading, stream=out)
     return len(findings)
 

@@ -221,16 +221,44 @@ WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
   AND pg_get_function_identity_arguments(p.oid) = 'p_name text, p_type text';
 ```
 
-| md5 | length | what it is | 1387 will |
-| --- | --- | --- | --- |
-| `98e08cea` | 2778 | the 1381 body | accept it |
-| `727cca2a` | 5135 | 1387's own body | notice it has already run |
-| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse |
+| md5 | length | what it is | the 1387 migration will | 1387's rollback will |
+| --- | --- | --- | --- | --- |
+| `98e08cea` | 2778 | the 1381 body | accept it | restore it |
+| `727cca2a` | 5135 | 1387's own body | notice it has already run | notice it is its own body and proceed |
+| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse, exit 3 | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
+
+### What 1387's rollback does when 1444 is applied
+
+It does **not** refuse. `rollback/1387_shop_types_registry_rollback.sql` recognises
+1444's delegating wrapper on the `ELSIF` at line 60 - md5 `8bb0b09c`, length 355 -
+prints a NOTICE that calls it a known successor rather than drift, and carries on.
+The run completes, and the two-argument door is restored to 1381's body
+(`98e08cea` / 2778) while 1444's three-argument function is still installed. That
+state is the one the rollback warns about at line 254:
+
+```
+WARNING:  shop_types_registry rollback: PARTIAL REVERT - 1444's three-argument
+cashier_create_shop(p_name, p_type, p_owner_user_id) is still installed and still
+refuses a platform owner who names no merchant, while the two-argument door now
+runs 1381's body, so the 1444 ownership fix is GONE at the door the shipped
+cashier calls. The applier never produces this - it rolls 1444 back first - but a
+hand run does, so read this line before you stop.
+```
+
+An operator running this by hand must read that warning, not the exit status. A
+zero exit here is a completed rollback of 1387 and a half-removed 1444: the
+ownership fix is gone at the door the shipped cashier calls, and the correct next
+step is to finish the pair - roll back 1444 as well, or re-apply it.
+
+The rollback refuses only on a body that is neither 1387's nor 1444's wrapper,
+and that message is "cashier_create_shop body is neither the 1387 body nor the
+1444 successor wrapper (md5 %, length %) - genuine drift, refusing" at line 67.
 
 ### The sequence that clears it
 
 1. Roll back 1444 (`rollback/1444_cashier_shop_owner_parameter_rollback.sql`). It
-   restores the door to `727cca2a` / 5135, which is 1387's body.
+   restores the door to `727cca2a` / 5135, which is 1387's body - measured, not
+   assumed: the body that rollback writes hashes to that md5 at that length.
 2. Apply `1387_shop_types_registry.sql`. It recognises its own body and proceeds.
 3. Apply `1444_cashier_shop_owner_parameter.sql` again.
 
@@ -238,9 +266,9 @@ WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
 
 | case | result | database |
 | --- | --- | --- |
-| 1387's rollback while 1444 is applied | rc 3, `cashier_create_shop body drifted; this rollback was written for the 1387 body only`, nothing applied | chain at `c8126999f` + 1444 |
+| 1387's rollback while 1444 is applied | rc 0, a NOTICE naming the 1444 wrapper as a known successor, and it ends in the PARTIAL REVERT warning above | the rollback's own bytes at master, not run |
 | the same rollback, same chain, no 1444 | rc 0 | chain at `c8126999f` |
-| 1444's rollback alone, 1387 applied | rc 0, door back at `727cca2a` / 5135 | chain + 1444 |
+| 1444's rollback alone, 1387 applied | rc 0, door back at `727cca2a` / 5135 | the rollback's restored body, measured: md5 `727cca2a...` and length 5135 over the bytes it writes |
 | 1444's rollback, then 1387's | rc 0 and rc 0, door ends at `98e08cea` / 2778 | chain + 1444 |
 
 Nothing in the tree exercises the forward case. 1387's test runs its own rollback

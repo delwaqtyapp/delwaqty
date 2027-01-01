@@ -49,6 +49,9 @@ import time
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 ROLLBACK_DIR = ROOT / 'supabase' / 'rollback'
 RUN_ROLLBACK = ROOT / 'scripts' / 'run_rollback.sh'
@@ -979,9 +982,10 @@ def main(argv):
               'an empty list here would assert nothing while reading as a pass', file=sys.stderr)
         return 2
     problems = check(files, Db(args.db_url), Runner(args.db_url))
-    for p in problems:
-        print(f'::error::{p}')
     if problems:
+        # Every finding reaches the step summary; the annotations stop at the cap and say so.
+        # 1387 reported 24 problems and the run page rendered 16, which is why this is here.
+        gha.report(problems, heading="rollback restore check")
         print(f'rollback restore check: {len(problems)} problem(s)')
         return 1
     print('rollback restore check: every touched migration restored what it claimed, and every '

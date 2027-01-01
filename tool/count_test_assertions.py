@@ -77,6 +77,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
+
 PLAN = re.compile(r"^\s*1\.\.(\d+)\s*$")
 # A run that dies prints an error, and an error is not silence: psql prefixes it with the
 # file and the line ("psql:/path:33: ERROR:  ..."), so this matches that and the bare form.
@@ -789,6 +792,8 @@ def main():
         for p in problems:
             print("ASSERT-BASELINE: %s" % p, file=sys.stderr)
         if problems:
+            gha.write_summary(["ASSERT-BASELINE: %s" % p for p in problems],
+                              heading="assert baseline")
             print("::error::%d file(s) fall below the assert baseline - a file may gain assertions, never lose them" % len(problems), file=sys.stderr)
             return 1
         print("assert baseline: every assert-mode file is at or above its recorded count")

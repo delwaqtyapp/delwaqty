@@ -435,6 +435,11 @@ jobs:
         run: |
           python3 tool/test_sqlbody.py
           python3 tool/test_livebody.py
+          # The guard for every check that reports findings: twelve findings must reach the step
+          # summary and the annotations must stop at the cap. Without this the one-liners in the
+          # checkers would be the only thing holding the rule, and a tenth checker could ignore it
+          # silently - which is the state the rule was written for.
+          python3 tool/test_gha.py
           python3 tool/sqlbody.py sweep supabase/migrations
 
       - name: Cron reschedule guard
@@ -736,7 +741,15 @@ jobs:
                 {
                   echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
                   echo ""
-                  echo "The last 20 lines from the checker:"
+                  # THE WHOLE LIST, not a window. head -n 10 above is the annotation cap, and
+                  # tail -n 20 here was the middle of the findings falling out of both: a run with
+                  # 40 findings showed ten annotations and the last twenty lines of output, and
+                  # the population reached neither place a reader looks.
+                  echo "All $(wc -l < /tmp/check_ledger.findings) finding(s) from the checker:"
+                  echo ""
+                  cat /tmp/check_ledger.findings
+                  echo ""
+                  echo "The last 20 lines of the checker output:"
                   echo ""
                   tail -n 20 /tmp/check_ledger.out
                 } >> "$GITHUB_STEP_SUMMARY" || true

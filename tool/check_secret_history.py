@@ -48,6 +48,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
+
 BASELINE_HEADER = """\
 # .gitleaks-history-baseline.txt - the full-history findings this repository has read and
 # accepted, one gitleaks fingerprint per line.
@@ -222,6 +225,15 @@ def main(argv):
         return 2
 
     new, stale = compare(found, known)
+    # The annotations keep their file=/line= form, which the summary cannot express, so they are
+    # printed as before and the full list is written beside them: the cap truncates the
+    # annotations, never the summary.
+    gha.write_summary(
+        ["NEW secret finding (%s) in %s:%s at commit %s - not in the register"
+         % (found[fp]["rule"], found[fp]["file"], found[fp]["line"], found[fp]["commit"]) for fp in new]
+        + ["register entry %s no longer appears in the sweep - delete it; an entry that cannot be "
+           "reproduced records what used to be true" % fp for fp in stale],
+        heading="secret history sweep")
     for fp in new:
         f = found[fp]
         print(f'::error file={f["file"]},line={f["line"]}::NEW secret finding ({f["rule"]}) in '

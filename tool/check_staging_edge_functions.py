@@ -61,6 +61,9 @@ import re
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # The only project this script will ever bless. Production's ref is named
@@ -257,8 +260,7 @@ def run_inventory(root, inventory_path, disabled_text=""):
             "MISSING" if state is None else
             "%s verify_jwt=%s" % (state[0], str(state[1]).lower())))
     if problems:
-        for problem in problems:
-            print("::error::%s" % problem)
+        gha.report(problems, heading="staging edge functions")
         print("staging edge functions do NOT match the repository: "
               "%d problem(s)" % len(problems))
         return 1

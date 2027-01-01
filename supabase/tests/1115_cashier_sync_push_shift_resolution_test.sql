@@ -85,8 +85,13 @@ BEGIN
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     '1115 A: a sale on an open shift must be accepted: ' || v_r::text;
+  -- Tie-broken on id, not rewritten: every sale this file pushes in one transaction shares
+  -- created_at, because now() is transaction-constant, so the ORDER BY alone picks an arbitrary
+  -- row. It has never flaked because every accepted sale lands on the same shift and the
+  -- assertion holds whichever row wins - and it would start flaking the day a case writes a sale
+  -- on another shift. The tie-break makes the pick deterministic before that day arrives.
   SELECT shift_id INTO v_shift FROM public.pos_sales
-   WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+   WHERE merchant_id = v_m ORDER BY created_at DESC, id DESC LIMIT 1;
   ASSERT v_shift = v_s1,
     '1115 A: the sale must land on the shift the payload named, got ' || COALESCE(v_shift::text,'null');
 
@@ -116,8 +121,13 @@ BEGIN
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     '1115 C: a sale with no shift claim must be resolved, not refused: ' || v_r::text;
+  -- Tie-broken on id, not rewritten: every sale this file pushes in one transaction shares
+  -- created_at, because now() is transaction-constant, so the ORDER BY alone picks an arbitrary
+  -- row. It has never flaked because every accepted sale lands on the same shift and the
+  -- assertion holds whichever row wins - and it would start flaking the day a case writes a sale
+  -- on another shift. The tie-break makes the pick deterministic before that day arrives.
   SELECT shift_id INTO v_shift FROM public.pos_sales
-   WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+   WHERE merchant_id = v_m ORDER BY created_at DESC, id DESC LIMIT 1;
   ASSERT v_shift = v_s1,
     '1115 C: the sale must resolve to the one shift open at that time, got ' || COALESCE(v_shift::text,'null');
 
@@ -131,8 +141,13 @@ BEGIN
       'payments', jsonb_build_array(jsonb_build_object('method','cash','amount',100))))));
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     '1115 F: a sale naming another shop''s shift must be derived, not refused: ' || v_r::text;
+  -- Tie-broken on id, not rewritten: every sale this file pushes in one transaction shares
+  -- created_at, because now() is transaction-constant, so the ORDER BY alone picks an arbitrary
+  -- row. It has never flaked because every accepted sale lands on the same shift and the
+  -- assertion holds whichever row wins - and it would start flaking the day a case writes a sale
+  -- on another shift. The tie-break makes the pick deterministic before that day arrives.
   SELECT shift_id INTO v_shift FROM public.pos_sales
-   WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+   WHERE merchant_id = v_m ORDER BY created_at DESC, id DESC LIMIT 1;
   ASSERT v_shift = v_s1,
     '1115 F: a foreign shift id must never be written, got ' || COALESCE(v_shift::text,'null');
   SELECT count(*) INTO v_n FROM public.pos_sales WHERE shift_id = v_foreign;

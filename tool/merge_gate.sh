@@ -117,7 +117,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="anchor_renamed_job anchor_underived_conclusion baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
+MUTANT_NAMES="anchor_renamed_job anchor_underived_conclusion baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring wf_always_step wf_dispatch_not_on_rerun"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -2358,11 +2358,28 @@ PRODUCED BY: |" 2)" \
   if [ "$(fallback_step_decision "${BASH_SOURCE[0]}" failure)" = PUBLISH ]; then pass=$((pass+1)); echo "PASS  zc7 the step decision reaches the function and publishes a genuine death"
   else failn=$((failn+1)); echo "FAIL  zc7 the step decision did not reach the function"; fi
   wf="${BASH_SOURCE[0]%/*}/../.github/workflows/merge-gate.yml"
-  zc4=$(awk '/name: Conclude the run if this job died before publishing/{f=1} f&&/if: /{print; exit}' "$wf")
-  if printf '%s' "$zc4" | grep -q 'always() && !cancelled() && steps.gate.outcome' && grep -q -- '--fallback-step-decide' "$wf" && grep -q '|| decision=ERROR' "$wf"; then
-    pass=$((pass+1)); echo "PASS  zc4 the fallback step carries !cancelled() and asks the decision function"
+  # Mutants that edit the WORKFLOW, for the cases below that read it directly. The claim in each is
+  # about a job a later edit could change, so the proof has to be an edit to that job and not to the
+  # rule that reads it.
+  case "$MUTANT" in
+    wf_always_step)
+      awk '/^    steps:$/ && !done {print; print "      - name: Conclude the run whatever the gate said"; print "        if: always()"; print "        run: echo concluded"; done=1; next} {print}' "$wf" > "${TMPDIR:-/tmp}/wf_always_step.yml"
+      wf="${TMPDIR:-/tmp}/wf_always_step.yml" ;;
+    wf_dispatch_not_on_rerun)
+      sed "s/^    if: (github.event_name == 'issue_comment' && github.event.issue.pull_request) || github.event_name == 'workflow_dispatch'$/    if: github.event_name == 'issue_comment' \&\& github.event.issue.pull_request/" "$wf" > "${TMPDIR:-/tmp}/wf_dispatch.yml"
+      wf="${TMPDIR:-/tmp}/wf_dispatch.yml" ;;
+  esac
+  # zc4 used to pin the publishing fallback's if: - the step that concluded the check when the job
+  # died before publishing. That step is retired with the API publisher: the check IS the job's
+  # conclusion now, so a step that runs after a red gate is a step that can mask it. The property
+  # that survives is the absence of any such step in the gate job, asserted against always(),
+  # failure() and cancelled(), which are the three ways a step runs when the gate did not succeed.
+  gjob_wf=$(job_block "$wf" gate)
+  zc4=$(printf '%s\n' "$gjob_wf" | sed 's/#.*//' | grep -E '^[[:space:]]*(-[[:space:]]+)?if:.*(always\(\)|failure\(\)|cancelled\(\))' | head -3)
+  if [ -z "$zc4" ]; then
+    pass=$((pass+1)); echo "PASS  zc4 the gate job has no step that runs when the gate did not succeed"
   else
-    failn=$((failn+1)); echo "FAIL  zc4 the fallback step can publish on a cancelled run (if: '${zc4:-not found}')"
+    failn=$((failn+1)); echo "FAIL  zc4 a step in the gate job runs regardless of the gate's decision (${zc4})"
   fi
   # zc11: the dispatch entry point has its own concluding step. Measured 2026-12-25: gate-dispatch
   # runs the gate step and nothing after it, so a dispatch whose gate step exits 1 (or whose script
@@ -2370,13 +2387,20 @@ PRODUCED BY: |" 2)" \
   # check-run created and never concluded is worse than one that concludes red. The step is asserted
   # separately from zc4 because zc4's awk stops at the first step of that name - the gate job's - and
   # would pass with the dispatch step missing entirely.
-  zc11=$(awk '/^  gate-dispatch:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
-  if printf '%s' "$zc11" | grep -q 'name: Conclude the run if this dispatch died before publishing' \
-     && printf '%s' "$zc11" | grep -q "if: always() && !cancelled() && steps.gate.outcome != 'success'" \
-     && printf '%s' "$zc11" | grep -qx '          HEAD_SHA: ${{ inputs.head }}'; then
-    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point concludes its own check instead of leaving it at in_progress"
+  # zc11 used to read the gate-dispatch job, which this change retires: a workflow_dispatch run is
+  # attached to the default branch, so it cannot carry the row at the head. workflow_dispatch now
+  # lands on verdict-rerun-on-comment, and the properties that matter there are that it runs on the
+  # dispatch event, that it takes the head and the number from the inputs and not from a body, and
+  # that a head with no pull_request run is red rather than silent.
+  zc11=$(awk '/^  verdict-rerun-on-comment:/{f=1;next} f&&/^  [a-zA-Z0-9_-]+:$/{exit} f{print}' "$wf")
+  if grep -q "github.event_name == 'workflow_dispatch'" <<<"$zc11" \
+     && grep -qF 'INPUT_HEAD: ${{ inputs.head }}' <<<"$zc11" \
+     && grep -qF 'INPUT_PR: ${{ inputs.pr }}' <<<"$zc11" \
+     && grep -q 'no pull_request run of merge-gate.yml exists at \$head' <<<"$zc11" \
+     && grep -q '^            exit 1' <<<"$zc11"; then
+    pass=$((pass+1)); echo "PASS  zc11 the dispatch entry point re-runs the gate at the head its input names, and a head with no run is red"
   else
-    failn=$((failn+1)); echo "FAIL  zc11 a dispatch whose gate step dies leaves the verdict-lanes check at in_progress (dispatch job has no concluding step)"
+    failn=$((failn+1)); echo "FAIL  zc11 the dispatch entry point does not re-run the gate at the head its input names (job missing, or the head, the number, or the red is not there)"
   fi
   # zc10: merge-gate must NOT cancel its own superseded runs. A cancelled run leaves a cancelled
   # check suite, and a verdict published later joins that suite instead of a live one; GitHub does
@@ -2762,6 +2786,8 @@ mutations() {
   mutate no_anchoring zab zac zad zae zaf zag zah zai zaj
   mutate anchor_renamed_job zaa
   mutate anchor_underived_conclusion zaa
+  mutate wf_always_step zc4
+  mutate wf_dispatch_not_on_rerun zc11
   mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

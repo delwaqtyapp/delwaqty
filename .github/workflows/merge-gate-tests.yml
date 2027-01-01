@@ -60,19 +60,22 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           changed=$(git diff --name-only "$BASE_SHA" HEAD)
           printf '%s\n' "$changed"
-          if printf '%s\n' "$changed" | grep -qE '^(tool/merge_gate\.sh|tool/lanes\.txt|tool/gate_dispatch_guard\.sh|tool/merge_gate_publish_test\.py|tool/merge_pr\.sh|tool/merge_pr_test\.py|tool/check_required_contexts\.py|tool/required_contexts_baseline\.txt|tool/mutant_red_baseline\.txt|\.github/workflows/merge-gate-tests\.yml|\.github/workflows/merge-gate\.yml)$'; then
+          if printf '%s\n' "$changed" | grep -qE '^(tool/merge_gate\.sh|tool/lanes\.txt|tool/gate_dispatch_guard\.sh|tool/merge_gate_conclusion_test\.py|tool/merge_pr\.sh|tool/merge_pr_test\.py|tool/check_required_contexts\.py|tool/required_contexts_baseline\.txt|tool/mutant_red_baseline\.txt|\.github/workflows/merge-gate-tests\.yml|\.github/workflows/merge-gate\.yml)$'; then
             echo "gate_changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "gate_changed=false" >> "$GITHUB_OUTPUT"
           fi
       - name: A dispatch naming a moved head is refused
         run: bash tool/gate_dispatch_guard.sh --self-test
-      - name: The publication step, case by case
-        # Extracts the run: block out of merge-gate.yml and drives it with curl and merge_gate.sh
-        # stubbed, then does it again with the re-read removed and requires the race cases to go red.
-        # The step is where the placeholder, the withdrawal, the comment path and the two-run race
-        # live, and none of that is visible to merge_gate.sh --self-test.
-        run: python3 tool/merge_gate_publish_test.py
+      - name: The conclusion step, case by case
+        # Extracts the run: blocks out of merge-gate.yml and drives them with curl and merge_gate.sh
+        # stubbed. What it pins is the mapping from the gate's decision to the required check, which
+        # is the job's own conclusion: success exits 0, "no verdict names this head yet" exits 1,
+        # a refusal exits 1, and the step summary says which of the two reds it is. It also drives
+        # the re-run job that exists because a comment run is attached to the default branch. None
+        # of that is visible to merge_gate.sh --self-test, and the file carries mutants that must
+        # go red, so a case cannot pass by asserting whatever the code happened to do.
+        run: python3 tool/merge_gate_conclusion_test.py
       - name: The protection read at the merge call site, case by case
         # merge_pr.sh reads protection immediately before the merge POST and refuses on a
         # difference. That read had no case at all: deleting it, moving it above the hold check

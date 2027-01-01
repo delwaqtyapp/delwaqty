@@ -253,6 +253,16 @@ def parse_counts(text):
     if not m:
         raise Refused('the parity paragraph no longer states the remainder at or below the high-water')
     stated['parity_rest'] = int(m.group(1))
+    # THE DASHED LIST. The parity paragraph states the same set twice: once in the sentence that says
+    # what "sits above the mark today as claims", and once between the dashes here. Only the sentence was
+    # parsed, so #2245 went green with a right count over a wrong list - the copy nothing read was the
+    # copy that was wrong. Same tolerance as above_mark_claim (commas, spaces, the "and" before the last
+    # number) so the two readings cannot drift apart, and no list at all is a refusal, not a pass.
+    plist = parity_list_claim(text)
+    if plist is None:
+        raise Refused('the parity paragraph no longer names the numbers above the high-water, so this '
+                      'check cannot answer')
+    stated['parity_list'] = plist
     m = re.search(r'\*\*(\d+)\s*-\s*(\d+)\s*=\s*(\d+)\s*=\s*(\d+)\s*-\s*(\d+)\*\*', text)
     if not m:
         raise Refused('section 10 no longer states the identity 721 - 215 = 506 = 543 - 37')
@@ -643,6 +653,19 @@ def compare(text, stated, facts, tree_ref='origin/master'):
           'section 2 rows whose number is above the high-water')
     check('PARITY: the remainder at or below it', stated['parity_rest'], len(rows2) - above,
           'rows in section 2 minus those above the high-water')
+    # THE LIST, not only the count. A count can be right over a wrong list, which is exactly what #2245
+    # shipped, so the set is compared as a set and printed as one.
+    above_derived = sorted(int(n) for n in rows2 if int(n) > facts['high_water'])
+    check('PARITY: the numbers it names above the high-water', stated['parity_list'], above_derived,
+          'section 2 rows whose number is above the high-water, as a set')
+    # THE TWO COPIES AGAINST EACH OTHER. The document states this set twice; a document that states one
+    # fact twice should have the two statements check each other. When they differ both lists are printed,
+    # because a reader cannot tell which copy is wrong from a count.
+    mark_stated = above_mark_claim(text)
+    if mark_stated is not None and mark_stated != stated['parity_list']:
+        findings.append('THE TWO COPIES of the set above the high-water disagree: the "sits above the '
+                        'mark" sentence names %s; the parity paragraph names %s'
+                        % (mark_stated, stated['parity_list']))
     a, b, c, d, e = stated['identity']
     if a - b != c or c != d - e:
         findings.append('section 10 identity %d - %d = %d = %d - %d does not hold arithmetically'
@@ -1020,6 +1043,20 @@ def above_mark_claim(text):
     return sorted({int(x) for x in re.findall(r'\d+', m.group(1))})
 
 
+def parity_list_claim(text):
+    """The set the parity paragraph names between the dashes, [] when it says none are above, None when
+    it names no list at all.
+
+    The tolerance is above_mark_claim's, deliberately: the same set stated twice in one document should be
+    read by one reading rule. A second, slightly different rule is how two copies of a fact stop agreeing
+    while both look right.
+    """
+    m = re.search(r'high-water of \d+\s*-\s*([\d][\d,\s and]*?)\s*-\s*and the remaining', text)
+    if m:
+        return sorted({int(x) for x in re.findall(r'\d+', m.group(1))})
+    if re.search(r'\*\*0\*\*\s+of them (?:is|are) above', text):
+        return []
+    return None
 
 
 def row_refs(text):
@@ -1080,6 +1117,7 @@ Version v250. Cut 2026-12-22 13:45 EET by the keeper. Supersedes v249.
 | 1500 | d.sql | lane/x | claim stands |
 
 **1 migrations in the tree above production's high-water of 1406: 1407.** and **0 of the 1 pushed-ref claims
+1500 sits above the mark today as claims.
 ## Parity, second half
 
 **1** numbers at or above 1002 exist only on pushed refs and never on master. **1** of them is above
@@ -1171,6 +1209,43 @@ name in 5b (1600), and **0** in 5c (none).
     _, findings = compare(bad5, parse_counts(bad5), facts)
     if not any('PARITY: the remainder' in f for f in findings):
         failures.append('a wrong remainder in the parity paragraph should be a finding, got: %s' % findings)
+
+    # THE DASHED LIST. The parity paragraph names the same set the "sits above the mark" sentence does,
+    # and only the sentence was parsed: #2245 went green with a right count over a wrong list. Two checks
+    # come out of that - the list against section 2, and the two copies against each other.
+    bad6 = good.replace('1406 - 1500 - and the remaining', '1406 - 1500 and 1408 - and the remaining')
+    if bad6 == good:
+        failures.append('the dashed-list case could not be built: the parity list is not in the fixture')
+    else:
+        _, findings = compare(bad6, parse_counts(bad6), facts)
+        if not any('PARITY: the numbers it names above the high-water' in f for f in findings):
+            failures.append('a wrong dashed list in the parity paragraph should be a finding, got: %s'
+                            % findings)
+        if not any('THE TWO COPIES' in f for f in findings):
+            failures.append('two copies naming different sets should print both lists, got: %s' % findings)
+
+    # BOTH COPIES WRONG THE SAME WAY. A check that only compares the copies agrees with them; here they
+    # agree with each other and disagree with section 2, so only the set check can catch it.
+    bad7 = bad6.replace('1500 sits above the mark today', '1500 and 1408 sit above the mark today')
+    _, findings = compare(bad7, parse_counts(bad7), facts)
+    if not any('PARITY: the numbers it names above the high-water' in f for f in findings):
+        failures.append('two copies that agree with each other and not with section 2 must still be a '
+                        'finding, got: %s' % findings)
+    if any('THE TWO COPIES' in f for f in findings):
+        failures.append('two copies that agree should not be reported as disagreeing, got: %s' % findings)
+
+    # A PARITY PARAGRAPH WITH NO LIST IS A REFUSAL, NOT A PASS, and one that says nothing is above it
+    # names the empty set rather than refusing.
+    try:
+        parse_counts(good.replace('1406 - 1500 - and the remaining', '1406, and the remaining'))
+        failures.append('a parity paragraph with no dashed list should refuse, got a parse')
+    except Refused:
+        pass
+    zero = ('**0** of them are above production\'s high-water of 1406 - and the remaining **0** are at or '
+            'below it')
+    if parity_list_claim(zero) != []:
+        failures.append('a paragraph saying none are above should name the empty set, got %r'
+                        % (parity_list_claim(zero),))
 
     # and a parity paragraph that is gone is a refusal, not a pass
     broken_parity = good.replace('**1** numbers at or above 1002 exist only on pushed refs',

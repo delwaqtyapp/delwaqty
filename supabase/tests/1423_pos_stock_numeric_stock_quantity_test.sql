@@ -348,7 +348,11 @@ BEGIN
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     '1423 9A: the till refused a fractional sale it must accept: ' || v_r::text;
 
-  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  -- The reply carries the sale id; reading it from the table instead needs a tie-break,
+  -- and there is none to have: both sales in this transaction share created_at, because
+  -- now() is transaction-constant. ORDER BY created_at DESC LIMIT 1 then picks either row,
+  -- which made this file pass or fail by chance.
+  v_sale := (v_r->'results'->0->>'sale_id')::uuid;
   SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
   SELECT qty INTO v_move FROM public.pos_stock_moves
    WHERE product_id = v_p AND kind = 'sale' ORDER BY id DESC LIMIT 1;
@@ -379,7 +383,11 @@ BEGIN
   ASSERT (v_r->'results'->0->>'ok')::boolean,
     '1423 9B: the till refused an oversell it must clamp rather than refuse: ' || v_r::text;
 
-  SELECT id INTO v_sale FROM public.pos_sales WHERE merchant_id = v_m ORDER BY created_at DESC LIMIT 1;
+  -- The reply carries the sale id; reading it from the table instead needs a tie-break,
+  -- and there is none to have: both sales in this transaction share created_at, because
+  -- now() is transaction-constant. ORDER BY created_at DESC LIMIT 1 then picks either row,
+  -- which made this file pass or fail by chance.
+  v_sale := (v_r->'results'->0->>'sale_id')::uuid;
   SELECT (items->0->>'stock_applied')::numeric INTO v_applied FROM public.pos_sales WHERE id = v_sale;
   SELECT qty INTO v_move FROM public.pos_stock_moves
    WHERE product_id = v_p AND kind = 'sale' ORDER BY id DESC LIMIT 1;

@@ -10,6 +10,7 @@ DECLARE
   mshop uuid := gen_random_uuid(); mshop2 uuid := gen_random_uuid();
   v jsonb; v_err text; v_n integer; v_code text;
   v_from timestamptz; v_lifetime boolean; v_expected timestamptz; v_days integer;
+  v_start timestamptz; v_expires timestamptz; v_want timestamptz; v_month timestamptz;
 BEGIN
   INSERT INTO auth.users(id,email) VALUES
     (uo,uo::text||'@x.i'),(uc,uc::text||'@x.i'),(ua,ua::text||'@x.i'),(um,um::text||'@x.i'),(ud,ud::text||'@x.i');
@@ -75,12 +76,24 @@ BEGIN
   ASSERT v_err = 'OWNER_ONLY', '624D: admin activated: ' || v_err;
 
   -- 624E: owner activates 2 months by username; customer sees it.
+  -- The bound is DERIVED from the arithmetic _cashier_grant applies, not a window:
+  --   v_expires := GREATEST(now(), COALESCE(v_cur, now())) + (months || ' months')::interval
+  -- and days_left is ceil((expires - now())/86400). A hardcoded 58..62 is right only while the
+  -- grant is a SINGLE month step; a composed grant clamps, and clamping is not addition:
+  -- 31 Dec + 2 months = 28 Feb, then + 1 month = 28 Mar, which is 87 days where a direct
+  -- 3-month step gives 89. 624F is the composed case and is derived for exactly that reason.
+  SELECT max(expires_at) INTO v_from
+    FROM public.cashier_user_licenses WHERE user_id = uc AND status = 'active';
   PERFORM set_config('request.jwt.claim.sub', uo::text, true);
   v := public.cashier_owner_activate('CASHIER624CUST', 2);
   ASSERT (v->>'ok')::boolean AND v->>'plan' = 'core_bimonthly', '624E: plan';
+  v_expected := GREATEST(now(), COALESCE(v_from, now())) + interval '2 months';
+  v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
   PERFORM set_config('request.jwt.claim.sub', uc::text, true);
   v := public.cashier_my_subscription();
-  ASSERT v->>'status' = 'active' AND (v->>'days_left')::int BETWEEN 58 AND 62, '624E: days left ' || v::text;
+  ASSERT v->>'status' = 'active' AND (v->>'days_left')::int = v_days,
+    format('624E: days left %s, but the same month arithmetic gives %s days (expires %s, from %s)',
+           v->>'days_left', v_days, v_expected, v_from);
 
   -- 624F: extension stacks from the current expiry. The base is captured HERE, BEFORE the stacking
   -- call: _cashier_grant INSERTs a new license row rather than updating one, so a max(expires_at)
@@ -109,9 +122,8 @@ BEGIN
   v_expected := GREATEST(now(), v_from) + interval '1 month';
   v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
   -- now() is the transaction timestamp, so the two calls see the same instant and the numbers agree
-  -- exactly; the one-day slack below is for a reference clock that ticks between the grant and the
-  -- read, not for the month arithmetic, which is computed rather than assumed.
-  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN v_days - 1 AND v_days,
+  -- exactly. There is no slack: the month arithmetic is computed rather than assumed.
+  ASSERT (public.cashier_my_subscription()->>'days_left')::int = v_days,
     format('624F: stacking: days_left %s, but the same month arithmetic gives %s days (expires %s, stacked from %s)',
            public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);
 
@@ -155,9 +167,17 @@ BEGIN
   ASSERT NOT EXISTS (SELECT 1 FROM public.cashier_activation_codes WHERE code_hash = v_code),
     '624L: plain code stored';
   PERFORM set_config('request.jwt.claim.sub', ud::text, true);
+  -- Derived for the same reason as 624E: a quarterly code is a single 3-month step here, and a
+  -- window of 88..93 would stop being true the moment the grant composes with an existing licence.
+  SELECT max(expires_at) INTO v_from
+    FROM public.cashier_user_licenses WHERE user_id = ud AND status = 'active';
   v := public.cashier_redeem_code(substr(v_code,1,4)||'-'||substr(v_code,5,4)||'-'||substr(v_code,9,4));
   ASSERT (v->>'ok')::boolean AND v->>'plan' = 'core_quarterly', '624L: redeem: ' || v::text;
-  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN 88 AND 93, '624L: days after redeem';
+  v_expected := GREATEST(now(), COALESCE(v_from, now())) + interval '3 months';
+  v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
+  ASSERT (public.cashier_my_subscription()->>'days_left')::int = v_days,
+    format('624L: days after redeem %s, but the same month arithmetic gives %s days (expires %s, from %s)',
+           public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);
   v := public.cashier_redeem_code(v_code);
   ASSERT v->>'reason' = 'CODE_USED', '624L: reuse: ' || v::text;
   v := public.cashier_redeem_code('000000000000');
@@ -216,10 +236,16 @@ BEGIN
   INSERT INTO public.merchants(id,owner_user_id,name,type) VALUES (mshop2, uq, '624 shop only', 'grocery');
   INSERT INTO public.cashier_licenses(merchant_id,license_key,short_code,plan,pro,status,activated_at,expires_at)
   VALUES (mshop2,'624000000001','624000000001','core_quarterly',false,'active',now(),now()+interval '20 days');
+  -- 624Q derived, not windowed. This grant is a fixed 20-day offset, so there is no month
+  -- arithmetic to clamp; the equivalent of deriving it is that the expectation comes from the
+  -- expires_at the test itself wrote rather than from a window around it.
+  SELECT max(expires_at) INTO v_expires FROM public.cashier_licenses WHERE merchant_id = mshop2;
+  v_days := GREATEST(0, ceil(extract(epoch FROM (v_expires - now())) / 86400.0)::int);
   PERFORM set_config('request.jwt.claim.sub', uq::text, true);
   v := public.cashier_my_subscription();
-  ASSERT v->>'status' IS NOT DISTINCT FROM 'active' AND (v->>'days_left')::int BETWEEN 19 AND 21,
-    '624Q: shop-only license: ' || v::text;
+  ASSERT v->>'status' IS NOT DISTINCT FROM 'active' AND (v->>'days_left')::int = v_days,
+    format('624Q: shop-only license: days left %s, but the expires_at it was written with gives %s',
+           v->>'days_left', v_days);
 
   -- 624R: registering before the profile row exists is refused cleanly.
   PERFORM set_config('request.jwt.claim.sub', un::text, true);
@@ -237,5 +263,49 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN v_err := 'DENIED'; END;
   ASSERT v_err = 'DENIED', '624K: client read cashier_plans directly';
   RESET ROLE;
+
+  -- 624S and 624T: the month arithmetic PROVEN at both boundaries, not only on the day the suite
+  -- runs. Everything above derives its expectation from now(); a derivation that is never
+  -- exercised at a boundary has the same weakness as a hardcoded window, one level up. Both cases
+  -- below CONTROL the start instead of reading it, and assert the exact expiry - a case that
+  -- asserted a range on a 31st start would prove nothing the derivation had not already assumed.
+
+  -- 624S: a start early in a month. The 1st, two months out, at noon; a two-month grant from it
+  -- lands on the 1st again, so nothing clamps and the expiry is exact.
+  v_start := date_trunc('month', now()) + interval '2 months' + interval '12 hours';
+  UPDATE public.cashier_user_licenses SET expires_at = v_start
+   WHERE user_id = uc AND status = 'active';
+  PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+  PERFORM public.cashier_owner_activate('cashier624cust', 2);
+  SELECT max(expires_at) INTO v_expires FROM public.cashier_user_licenses
+   WHERE user_id = uc AND status = 'active';
+  v_want := v_start + interval '2 months';
+  ASSERT v_expires = v_want,
+    format('624S: a 2-month grant from the 1st (%s) must expire %s, got %s', v_start, v_want, v_expires);
+  ASSERT extract(day FROM v_expires) = 1,
+    format('624S: a start on the 1st must not clamp, and the expiry is the %sth', extract(day FROM v_expires));
+
+  -- 624T: a start on a 31st, where the clamp BITES. The month is chosen by the test rather than
+  -- assumed, so the case does not rot: the next month that actually has a 31st, at noon, then a
+  -- one-month grant, which must land on the last day of a shorter month.
+  SELECT min(m) INTO v_month
+    FROM generate_series(date_trunc('month', now()) + interval '1 month',
+                         date_trunc('month', now()) + interval '18 months',
+                         interval '1 month') m
+   WHERE extract(day FROM (m + interval '1 month - 1 day')) = 31;
+  ASSERT v_month IS NOT NULL, '624T: no 31-day month in the next 18, so the clamp cannot be proven';
+  v_start := v_month + interval '30 days' + interval '12 hours';
+  UPDATE public.cashier_user_licenses SET expires_at = v_start
+   WHERE user_id = uc AND status = 'active';
+  PERFORM set_config('request.jwt.claim.sub', uo::text, true);
+  PERFORM public.cashier_owner_activate('cashier624cust', 1);
+  SELECT max(expires_at) INTO v_expires FROM public.cashier_user_licenses
+   WHERE user_id = uc AND status = 'active';
+  v_want := v_start + interval '1 month';
+  ASSERT v_expires = v_want,
+    format('624T: a 1-month grant from the 31st (%s) must expire %s, got %s', v_start, v_want, v_expires);
+  ASSERT extract(day FROM v_expires) < 31,
+    format('624T: the clamp must bite - a grant from the 31st landed on the %sth, which means the month had 31 days and nothing was proven',
+           extract(day FROM v_expires));
 END $$;
 ROLLBACK;

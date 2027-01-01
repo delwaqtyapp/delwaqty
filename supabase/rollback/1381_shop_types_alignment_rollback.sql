@@ -38,8 +38,16 @@ BEGIN
     RAISE EXCEPTION 'shop_types_alignment rollback: cashier_create_shop is absent; nothing to restore from';
   END IF;
   SELECT prosrc INTO v_src FROM pg_proc WHERE oid = v_oid;
-  ASSERT md5(v_src) = c_body_md5 AND length(v_src) = c_body_len,
-    'shop_types_alignment rollback: cashier_create_shop body drifted; this rollback was written for the aligned body only';
+  -- The pin recognises ONE named successor by body identity: 1444's delegating wrapper. Everything else is a
+  -- refusal, because restoring 796's body over an unknown body would silently undo work this rollback has
+  -- never heard of. This is the same shape as 1387's rollback pin, and for the same reason.
+  IF md5(v_src) = c_body_md5 AND length(v_src) = c_body_len THEN
+    NULL;  -- 1381's own body: the ordinary pre-image.
+  ELSIF md5(v_src) = '8bb0b09c7ecc4b362a5df3420794709e' AND length(v_src) = 355 THEN
+    RAISE NOTICE 'shop_types_alignment rollback: cashier_create_shop(text,text) is 1444''s delegating wrapper; restoring 796''s body here, which removes the ownership fix at that door';
+  ELSE
+    RAISE EXCEPTION 'shop_types_alignment rollback: cashier_create_shop body is neither 1381''s nor 1444''s (md5 %, length %); refusing rather than restoring over an unknown body', md5(v_src), length(v_src);
+  END IF;
 END $rollback$;
 
 DROP FUNCTION IF EXISTS public.admin_decide_shop_type_request(uuid, boolean, text, text);
@@ -133,3 +141,31 @@ BEGIN
   ASSERT to_regclass('public.shop_type_requests') IS NULL,
     'shop_types_alignment rollback: shop_type_requests still exists';
 END $post$;
+
+-- Every rollback after 1038 records that the fix is gone, and this file is being changed here, so it records
+-- too. Guarded by to_regclass() for a database that predates 1038, upserted so a second run is not the one
+-- statement that cannot (984 and 892 carry the same shape).
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1381', 'rolled back 1381: 796''s two-argument cashier_create_shop is restored. If 1444 was applied, its ownership fix is gone at that door while its three-argument function remains')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  ELSE
+    RAISE NOTICE 'shop_types_alignment rollback: rollback record NOT written - supabase_migrations.rollback_records is absent on this database (it predates 1038), so nothing outside this output says the fix is gone';
+  END IF;
+END
+$record$;
+
+-- Keyed on the STATE this rollback leaves, not on the body it found: with 1444's three-argument function still
+-- installed, the two-argument door now running 796's body means a shop created through the cashier belongs to
+-- whoever pressed the button again - the original defect - while the platform owner is still refused at the
+-- three-argument door. That is as partial as the state 1387's rollback warns about, and this file used to say
+-- nothing about it when it found 1381's own body rather than 1444's wrapper.
+DO $state$
+BEGIN
+  IF to_regprocedure('public.cashier_create_shop(text, text, uuid)') IS NOT NULL THEN
+    RAISE WARNING 'shop_types_alignment rollback: PARTIAL REVERT - the two-argument cashier_create_shop(p_name, p_type), the door the shipped cashier calls, now runs 796''s body, so a shop created through the cashier again belongs to whoever pressed the button, while 1444''s three-argument cashier_create_shop(p_name, p_type, p_owner_user_id) is still installed and still refuses a platform owner who names no merchant. The applier never produces this - it rolls 1444 back first - but a hand run does. Read this line before you stop.';
+  END IF;
+END $state$;

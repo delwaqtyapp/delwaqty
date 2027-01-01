@@ -48,6 +48,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
+
 BASELINE_HEADER = """\
 # .gitleaks-history-baseline.txt - the full-history findings this repository has read and
 # accepted, one gitleaks fingerprint per line.
@@ -222,16 +225,56 @@ def main(argv):
         return 2
 
     new, stale = compare(found, known)
-    for fp in new:
-        f = found[fp]
-        print(f'::error file={f["file"]},line={f["line"]}::NEW secret finding ({f["rule"]}) in '
-              f'{f["file"]}:{f["line"]} at commit {f["commit"]} - not in the register')
-    for fp in stale:
-        print(f'::error::register entry {fp} no longer appears in the sweep - delete it; an entry '
-              f'that cannot be reproduced records what used to be true')
+    # The annotations keep their file=/line= form, which the summary cannot express, so they are
+    # printed as before and the full list is written beside them: the cap truncates the
+    # annotations, never the summary.
+    gha.write_summary(
+        ["NEW secret finding (%s) in %s:%s at commit %s - not in the register"
+         % (found[fp]["rule"], found[fp]["file"], found[fp]["line"], found[fp]["commit"]) for fp in new]
+        + ["register entry %s no longer appears in the sweep - delete it; an entry that cannot be "
+           "reproduced records what used to be true" % fp for fp in stale],
+        heading="secret history sweep")
+    # The file=/line= form only an annotation can carry, so these are printed here rather than
+    # through gha.report - and the cap and the withheld line are taken from that module by hand,
+    # because a page showing ten of forty and saying nothing is the defect, not the format.
+    annotations = [('file=%s,line=%s::NEW secret finding (%s) in %s:%s at commit %s - not in the register'
+                    % (found[fp]["file"], found[fp]["line"], found[fp]["rule"],
+                       found[fp]["file"], found[fp]["line"], found[fp]["commit"])) for fp in new]
+    annotations += ['::register entry %s no longer appears in the sweep - delete it; an entry that '
+                    'cannot be reproduced records what used to be true' % fp for fp in stale]
+    _emit_annotations(annotations)
     print(f'secret history sweep: {len(found)} finding(s), {len(known)} in the register, '
           f'{len(new)} new, {len(stale)} stale')
     return 1 if (new or stale) else 0
+
+
+def _emit_annotations(annotations, stream=None):
+    """Print at most the cap, then the withheld line. Returns the number of lines printed.
+
+    EVERY finding is in `annotations`, new and stale alike, and this is the only place they are
+    printed: the stale loop that used to sit below the cap printed each stale entry a second time,
+    uncapped, so a sweep with forty stale fingerprints printed forty annotations under a line
+    saying nine were annotated. A function that can be counted is what lets the self-test assert
+    the bound instead of trusting the order of two loops.
+    """
+    out = stream if stream is not None else sys.stdout
+    if not os.environ.get("GITHUB_STEP_SUMMARY"):
+        # Same rule as gha.report: with no summary to point at, nothing is withheld.
+        for text in annotations:
+            print(('::error' + text) if text.startswith('::') else ('::error ' + text), file=out)
+        return len(annotations)
+    truncated = len(annotations) > gha.ANNOTATION_CAP
+    shown = annotations[:gha.ANNOTATION_CAP - 1] if truncated else annotations
+    for text in shown:
+        if text.startswith('::'):
+            print('::error' + text, file=out)        # already carries its own '::...' payload
+        else:
+            print('::error ' + text, file=out)       # 'file=...,line=...::...'
+    if truncated:
+        print('::error::%d finding(s) reported, %d annotated: the annotation cap is %d. The full '
+              'list is in this step\'s summary, and the annotations are not the population.'
+              % (len(annotations), gha.ANNOTATION_CAP - 1, gha.ANNOTATION_CAP), file=out)
+    return len(shown) + (1 if truncated else 0)
 
 
 def self_test():
@@ -257,6 +300,52 @@ def self_test():
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = main(['check_secret_history.py'] + args)
         return rc, out.getvalue() + err.getvalue()
+
+    # THE ANNOTATION BOUND, counted rather than trusted. The first cut of the withheld line left
+    # the old stale loop in place below the cap, so every stale entry printed twice and the second
+    # print was uncapped: forty stale fingerprints printed forty annotations under a sentence
+    # saying nine were annotated. A case that asserts the count is what makes that impossible to
+    # reintroduce quietly.
+    import io
+    many = ['file=f%d,line=1::NEW secret finding (r) in f%d:1 at commit c' % (i, i) for i in range(30)]
+    many += ['::register entry stale-%d no longer appears in the sweep' % i for i in range(10)]
+    # WITH a summary path the cap applies; without one nothing is withheld, because a local run
+    # has no summary to fall back on and dropping findings there is worse than the CI truncation.
+    sumpath = os.path.join(tempfile.mkdtemp(), 'summary.md')
+    previous = os.environ.get('GITHUB_STEP_SUMMARY')
+    os.environ['GITHUB_STEP_SUMMARY'] = sumpath
+    try:
+        buf = io.StringIO()
+        printed = _emit_annotations(many, stream=buf)
+        lines = [l for l in buf.getvalue().splitlines() if l]
+        nobuf = io.StringIO()
+        noprinted = None
+        os.environ.pop('GITHUB_STEP_SUMMARY', None)
+        noprinted = _emit_annotations(many, stream=nobuf)
+        nolines = [l for l in nobuf.getvalue().splitlines() if l]
+    finally:
+        if previous is None:
+            os.environ.pop('GITHUB_STEP_SUMMARY', None)
+        else:
+            os.environ['GITHUB_STEP_SUMMARY'] = previous
+    report_case('with no summary path every finding is printed, not capped',
+                noprinted == len(many) and len(nolines) == len(many),
+                'printed=%s lines=%d of %d' % (noprinted, len(nolines), len(many)))
+    report_case('the printed annotation count is bounded by the cap',
+                printed == gha.ANNOTATION_CAP and len(lines) == gha.ANNOTATION_CAP,
+                'printed=%d lines=%d' % (printed, len(lines)))
+    report_case('the withheld line says how many were annotated',
+                any(('%d annotated' % (gha.ANNOTATION_CAP - 1)) in l for l in lines),
+                str(lines[-1:]))
+    # Under the cap, where a stale entry is actually printed: the defect was that it printed
+    # twice, once from the list and once from the loop left below the cap.
+    small = ['file=a,line=1::NEW secret finding (r) in a:1 at commit c',
+             '::register entry stale-x no longer appears in the sweep']
+    sbuf = io.StringIO()
+    _emit_annotations(small, stream=sbuf)
+    report_case('a stale entry is printed once, not twice',
+                sbuf.getvalue().count('register entry stale-x') == 1,
+                'stale-x appears %d times' % sbuf.getvalue().count('register entry stale-x'))
 
     tmp = tempfile.mkdtemp()
     reg = os.path.join(tmp, 'baseline.txt')
@@ -295,8 +384,14 @@ def self_test():
     # A stale entry fails too: the register is a ratchet.
     write_report([a])
     rc, out = run(['--report', rep, '--baseline', reg])
-    report_case('a register entry that stopped appearing fails',
-                rc == 1 and 'no longer appears' in out and '1 stale' in out, out)
+    # ONCE, through main(): the withheld-line cut left the old stale loop in place below the cap,
+    # so a stale entry printed twice and the second print ignored the cap entirely. Counting the
+    # occurrences in the run's own output is the case that catches a loop re-added below a
+    # function that already prints the same list.
+    report_case('a register entry that stopped appearing fails, and is named once',
+                rc == 1 and 'no longer appears' in out and '1 stale' in out
+                and out.count('no longer appears') == 1,
+                out)
 
     # Recording over a register that has entries is refused.
     write_report([a, b])

@@ -28,8 +28,12 @@ Usage:
     python3 tool/check_rollback_sql.py [--self-test] [paths...]
 """
 
+import os
 import sys
 from pathlib import Path
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gha  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLLBACK_DIR = ROOT / 'supabase' / 'rollback'
@@ -249,8 +253,7 @@ def main(argv):
         except OSError as exc:
             problems.append(f'{path.name}: cannot read ({exc})')
     if problems:
-        for problem in problems:
-            print(f'::error::{problem}')
+        gha.report(problems, heading="rollback SQL check")
         return 1
     print(f'{len(paths)} rollback file(s) parse clean')
     return 0

@@ -117,7 +117,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
+MUTANT_NAMES="anchor_renamed_job anchor_underived_conclusion baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1108,6 +1108,18 @@ job_block() { # <workflow> <job id> -> that job's lines
 assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate is anchored
   local wf=$1 script=$2 gjob rjob base bad=0 nco nref
   if [ "$MUTANT" = "no_anchoring" ]; then return 0; fi
+  # These two break the WORKFLOW this assertion is handed rather than the rule, so the case that
+  # expects the real file to be anchored (zaa) goes red. They are the proof that the rule is not a
+  # comment: renaming the job, or stopping the job's conclusion from coming from the gate, has to be
+  # caught by the rule and not only by a reviewer reading the diff.
+  if [ "$MUTANT" = "anchor_renamed_job" ] || [ "$MUTANT" = "anchor_underived_conclusion" ]; then
+    local mwf="${TMPDIR:-/tmp}/anchor_mut_$MUTANT.yml"
+    case "$MUTANT" in
+      anchor_renamed_job) sed '0,/^    name: verdict-lanes$/s//    name: gate script/' "$1" > "$mwf" ;;
+      anchor_underived_conclusion) sed 's|bash tool/merge_gate.sh --pr |bash tool/merge_gate.sh --check |' "$1" > "$mwf" ;;
+    esac
+    wf=$mwf
+  fi
   if [ ! -r "$wf" ]; then echo "REFUSED: $wf is not readable, so the anchoring of the gate cannot be checked"; return 1; fi
   if [ ! -r "$script" ]; then echo "REFUSED: $script is not readable, so the registry it reads cannot be checked"; return 1; fi
 
@@ -1118,9 +1130,22 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # on zad, both measured 2026-12-15. Same lesson as is_money above: capture first, then test.
   if [ -z "$gjob" ]; then
     echo "REFUSED: $wf has no 'gate' job, so there is nothing whose checkout can be pinned"; bad=1
-  elif ! grep -q 'check-runs' <<<"$gjob"; then
-    echo "REFUSED: the 'gate' job in $wf does not write a check run, so it is not the job that sets the verdict. This would be pinning a job that decides nothing"; bad=1
   else
+    # THE JOB IS THE REQUIRED CHECK. This used to be anchored by "the gate job writes a check run",
+    # because the verdict was published through the API. The required check is now the job's own
+    # conclusion, so the anchor asks what this design answers: the job that decides the verdict is
+    # the job NAMED the required context, and its conclusion comes from the gate's own decision.
+    # The old literal was not wrong when it was written; it was the mechanism of that day, and a
+    # rule that keeps asserting a retired mechanism refuses the workflow it is supposed to anchor.
+    if ! grep -qE '^[[:space:]]+name:[[:space:]]*verdict-lanes[[:space:]]*$' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf is not named verdict-lanes, so the job that decides the verdict is not the job whose conclusion is the required context"; bad=1
+    fi
+    if ! grep -qE 'bash tool/merge_gate\.sh --pr ' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf does not run the gate, so its conclusion is not the gate's decision"; bad=1
+    fi
+    if ! grep -qE '^[[:space:]]*exit 1 ;;' <<<"$gjob"; then
+      echo "REFUSED: the 'gate' job in $wf has no path that concludes failure, so a red verdict cannot reach the required check"; bad=1
+    fi
     nco=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' <<<"$gjob" || true)
     if [ "${nco:-0}" -ne 1 ]; then
       echo "REFUSED: the 'gate' job in $wf has ${nco:-0} actions/checkout steps. A second checkout is a second tree, and the registry is read from whichever tree the job runs in"; bad=1
@@ -1162,6 +1187,27 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # sha is not a checkout of it.
   if grep -qE '^[[:space:]]+ref:.*(pull_request\.head\.sha|pull_request\.merge_commit_sha|github\.head_ref|refs/pull/|github\.sha[^a-z])' <<<"$(sed 's/#.*//' "$wf")"; then
     echo "REFUSED: $wf checks out a pull request head in a ref:. The tree that judges a pull request must not be the pull request's own"; bad=1
+  fi
+
+  # EXACTLY ONE JOB MAY CARRY THE NAME. Two jobs named verdict-lanes publish two rows under one
+  # required context, and which one the merge reads is an ordering nobody wrote down - the same
+  # defect as the API publisher, reached through the job name instead of the API.
+  named=$(awk '
+    /^jobs:[[:space:]]*$/ { inj=1; next }
+    inj && /^[^ #]/ { inj=0 }
+    inj && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { j=$0; sub(/^  /,"",j); sub(/:.*/,"",j); next }
+    inj && /^    name:[[:space:]]*verdict-lanes[[:space:]]*$/ { print j }
+  ' "$wf")
+  namedn=$(grep -c . <<<"$named")
+  if [ "$namedn" != 1 ] || [ "$named" != gate ]; then
+    echo "REFUSED: $wf names $namedn job(s) verdict-lanes ($(printf '%s' "${named:-none}" | tr '\n' ' ')); the required context must be carried by the gate job and nothing else"; bad=1
+  fi
+
+  # A SECOND PRODUCER IS STILL A REFUSAL. The rule exists because two rows with one name in one
+  # suite make the required check ambiguous, the later row winning by an ordering nobody wrote down.
+  # That failure does not care which mechanism wrote the rows, so this check does not either.
+  if grep -q 'check-runs' <<<"$(sed 's/#.*//' "$wf")"; then
+    echo "REFUSED: $wf writes a check run through the API. The required check is the job's own conclusion, and a second producer leaves two rows with one name"; bad=1
   fi
 
   rjob=$(job_block "$wf" verdict-report-on-comment)
@@ -2054,6 +2100,10 @@ PRODUCED BY: |" 2)" \
   anchor_case "zaa2 the same file with the base output pinned is anchored too" 0 "$tmp/wf_base.yml" "$GS"
   sed 's/\.base\.sha/.head.sha/' "$tmp/wf_base.yml" > "$tmp/wf_basehead.yml"
   anchor_case "zah a base resolved from a head is refused, though the ref line is unchanged" 1 "$tmp/wf_basehead.yml" "$GS"
+  awk '/^  verdict-report-on-comment:/{print "  verdict-lanes-copy:"; print "    name: verdict-lanes"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: echo x}]"} {print}' "$GW" > "$tmp/wf_dupname.yml"
+  anchor_case "zai a second job carrying the required context's name is refused" 1 "$tmp/wf_dupname.yml" "$GS"
+  awk '/^  verdict-report-on-comment:/{print "  sneaky:"; print "    name: sneaky"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: \"gh api -X POST repos/x/check-runs\"}]"} {print}' "$GW" > "$tmp/wf_apiwriter.yml"
+  anchor_case "zaj a job that writes a check run through the API is refused, whoever it is" 1 "$tmp/wf_apiwriter.yml" "$GS"
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"
@@ -2709,7 +2759,9 @@ mutations() {
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag zah
+  mutate no_anchoring zab zac zad zae zaf zag zah zai zaj
+  mutate anchor_renamed_job zaa
+  mutate anchor_underived_conclusion zaa
   mutate verdict_field_order zfo
   echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
   return $rc

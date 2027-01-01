@@ -22,12 +22,20 @@ verdict-lanes job on the pull_request run at the head the verdict names. The cas
 verdict comment re-runs that job, that a comment which is not a verdict does nothing and says so,
 and that a head with no pull_request run is red rather than silent.
 
+It also tests the property the change exists to state, which is not about the step's text at all: a
+skipped job satisfies a required check, so the verdict-lanes job must run on every path that can
+produce a mergeable head. That means an if: that consults the event name and nothing else, no needs:
+on a job that can fail, and no continue-on-error anywhere in the job - a step that is allowed to fail
+makes the job green when the gate itself is red. Those three are asserted on the job's own keys, and
+each has a mutant that edits the workflow and must redden exactly its own case.
+
 Every claim is checked against the step as written, where it must pass, and against a mutant where
 it must go red. A case that cannot fail proves nothing, so the mutant half is not optional.
 """
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -71,6 +79,90 @@ def step_run(workflow_text, step_name):
                         default=0)
             return "\n".join(l[strip:] if l.strip() else "" for l in body.splitlines())
     raise SystemExit("no step named %r in the workflow" % step_name)
+
+
+def job_block(workflow_text, job_id):
+    """One job's lines, keyed on its id under jobs:, by indentation.
+
+    Same textual approach as step_run: this test reads the file the runner reads, and a YAML
+    library would make the assertions depend on a dependency the CI image does not guarantee.
+    """
+    lines = workflow_text.splitlines()
+    head = "  %s:" % job_id
+    for i, line in enumerate(lines):
+        if line.rstrip() == head:
+            out = [line]
+            for rest in lines[i + 1:]:
+                if rest.strip() and (len(rest) - len(rest.lstrip())) <= 2:
+                    break
+                out.append(rest)
+            return "\n".join(out)
+    raise SystemExit("no job %r in the workflow" % job_id)
+
+
+VERDICT_JOB = "gate"
+
+
+def job_if(job):
+    for line in job.splitlines():
+        m = re.match(r"^    if:[ \t]*(.*)$", line)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def if_is_event_based(job):
+    """The if: may consult the event NAME and nothing else.
+
+    Anything else is a condition on state that a mergeable head can be in: a path filter, a branch
+    name, a needs: result, an always() that makes the job run where it should not. The one thing
+    this job is allowed to ask is which event woke it, because that decides whether its row lands
+    on the head at all.
+    """
+    expr = job_if(job)
+    if not expr:
+        return False, "the job has no if:, so what decides whether it runs is not stated here"
+    refs = set(re.findall(r"github\.[A-Za-z_][A-Za-z0-9_.]*", expr))
+    foreign = sorted(r for r in refs if r != "github.event_name")
+    if foreign:
+        return False, "the if: consults %s, which is not the event name" % ", ".join(foreign)
+    if "github.event_name" not in refs:
+        return False, "the if: does not consult the event name, so it tests something else"
+    for fn in ("always(", "success(", "failure(", "cancelled(", "needs."):
+        if fn in expr:
+            return False, "the if: uses %s" % fn
+    return True, ""
+
+
+def has_no_needs(job):
+    for line in job.splitlines():
+        if re.match(r"^    needs:[ \t]*", line):
+            return False, "the job has a needs: (%s), so a job that can fail decides whether it runs" % line.strip()
+    return True, ""
+
+
+def has_no_continue_on_error(job):
+    for line in job.splitlines():
+        if re.match(r"^[ \t]*continue-on-error:[ \t]*", line):
+            return False, "the job carries %s, so a red step leaves the job green" % line.strip()
+    return True, ""
+
+
+SKIP_CASES = [
+    ("the verdict-lanes job's if: is event-based only", if_is_event_based),
+    ("the verdict-lanes job has no needs:", has_no_needs),
+    ("the verdict-lanes job has no continue-on-error", has_no_continue_on_error),
+]
+
+
+def run_skip_cases(job, tag, cases):
+    bad = []
+    for name, predicate in cases:
+        ok, why = predicate(job)
+        if not ok:
+            bad.append(name)
+            print("FAIL  %s\n      %s" % (name, why))
+    return bad
 
 
 STUB_CURL = r"""#!/bin/bash
@@ -256,6 +348,10 @@ def main():
         print("the re-run step as written: %d cases" % len(RERUN_CASES))
         failures += run_cases(rerun, tmp, "rerun", RERUN_CASES)
 
+        print("the verdict-lanes job's skip properties: %d cases" % len(SKIP_CASES))
+        job = job_block(workflow, VERDICT_JOB)
+        failures += run_skip_cases(job, "skip", SKIP_CASES)
+
         # THE MUTANTS. Each claim above has a mutant that must make it fail, so no case can pass
         # because it asserts whatever the code happened to do.
         waiting_zero = gate.replace("""  waiting)
@@ -306,6 +402,35 @@ api_get_checked "jobs of run $run""")
         bad = run_cases(no_run_ok, tmp, "mut-norun", RERUN_CASES)
         if "a head with no pull_request run is red, not silent" not in bad:
             failures.append("a head with no run that exits 0 must be a failure, got %s" % bad)
+        # THE SKIP-PROPERTY MUTANTS. Each edits the workflow itself, not this test, because the
+        # claim is about the job a later edit could change. The replacement is asserted to have
+        # landed first: a mutant built by a replace() that matched nothing would leave the workflow
+        # untouched and its case green, which is a mutant that proves the opposite of what it says.
+        ifline = [l for l in job.splitlines() if re.match(r"^    if:", l)]
+        if len(ifline) != 1:
+            raise SystemExit("the job has %d if: lines, so the if: mutant cannot be built" % len(ifline))
+        skip_mutants = [
+            ("always_if",
+             workflow.replace(ifline[0], "    if: ${{ always() }}"),
+             "the verdict-lanes job's if: is event-based only"),
+            ("needs",
+             workflow.replace("  %s:\n" % VERDICT_JOB,
+                              "  %s:\n    needs: [changes]\n" % VERDICT_JOB, 1),
+             "the verdict-lanes job has no needs:"),
+            ("continue_on_error",
+             workflow.replace("  %s:\n" % VERDICT_JOB,
+                              "  %s:\n    continue-on-error: true\n" % VERDICT_JOB, 1),
+             "the verdict-lanes job has no continue-on-error"),
+        ]
+        for tag, mutated, own in skip_mutants:
+            if mutated == workflow:
+                raise SystemExit("the %s mutant did not change the workflow, so it proves nothing" % tag)
+            print("mutant: %s (its own case must go red, and no other)" % tag)
+            bad = run_skip_cases(job_block(mutated, VERDICT_JOB), "mut-" + tag, SKIP_CASES)
+            if not bad:
+                failures.append("the %s mutant must be a failure, and no case caught it" % tag)
+            elif bad != [own]:
+                failures.append("the %s mutant must redden exactly its own case, got %s" % (tag, bad))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -314,8 +439,9 @@ api_get_checked "jobs of run $run""")
         for f in failures:
             print("  - %s" % f)
         return 1
-    print("\nevery case as expected: %d conclusion cases, %d re-run cases, 4 mutants reddened"
-          % (len(GATE_CASES), len(RERUN_CASES)))
+    print("\nevery case as expected: %d conclusion cases, %d re-run cases, %d skip-property cases,"
+          " 7 mutants reddened"
+          % (len(GATE_CASES), len(RERUN_CASES), len(SKIP_CASES)))
     return 0
 
 

@@ -91,7 +91,7 @@ BEGIN
   v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
   PERFORM set_config('request.jwt.claim.sub', uc::text, true);
   v := public.cashier_my_subscription();
-  ASSERT v->>'status' = 'active' AND (v->>'days_left')::int BETWEEN v_days - 1 AND v_days,
+  ASSERT v->>'status' = 'active' AND (v->>'days_left')::int = v_days,
     format('624E: days left %s, but the same month arithmetic gives %s days (expires %s, from %s)',
            v->>'days_left', v_days, v_expected, v_from);
 
@@ -124,7 +124,7 @@ BEGIN
   -- now() is the transaction timestamp, so the two calls see the same instant and the numbers agree
   -- exactly; the one-day slack below is for a reference clock that ticks between the grant and the
   -- read, not for the month arithmetic, which is computed rather than assumed.
-  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN v_days - 1 AND v_days,
+  ASSERT (public.cashier_my_subscription()->>'days_left')::int = v_days,
     format('624F: stacking: days_left %s, but the same month arithmetic gives %s days (expires %s, stacked from %s)',
            public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);
 
@@ -176,7 +176,7 @@ BEGIN
   ASSERT (v->>'ok')::boolean AND v->>'plan' = 'core_quarterly', '624L: redeem: ' || v::text;
   v_expected := GREATEST(now(), COALESCE(v_from, now())) + interval '3 months';
   v_days := GREATEST(0, ceil(extract(epoch FROM (v_expected - now())) / 86400.0)::int);
-  ASSERT (public.cashier_my_subscription()->>'days_left')::int BETWEEN v_days - 1 AND v_days,
+  ASSERT (public.cashier_my_subscription()->>'days_left')::int = v_days,
     format('624L: days after redeem %s, but the same month arithmetic gives %s days (expires %s, from %s)',
            public.cashier_my_subscription()->>'days_left', v_days, v_expected, v_from);
   v := public.cashier_redeem_code(v_code);

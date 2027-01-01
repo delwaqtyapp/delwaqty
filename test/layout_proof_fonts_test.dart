@@ -23,53 +23,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const String _allowlistPath = 'test/layout_proof_fonts_allowlist.txt';
+import 'helpers/source_scan.dart';
 
-/// The source with comments and string literals removed, so a word in prose or
-/// in a constant cannot be read as a call. This is the trap the register exists
-/// to name, one level up: a count that passes because a regex matched a comment
-/// is not a count.
-String stripCommentsAndStrings(String source) {
-  final out = StringBuffer();
-  var i = 0;
-  final n = source.length;
-  while (i < n) {
-    final c = source[i];
-    if (c == '/' && i + 1 < n && source[i + 1] == '/') {
-      final j = source.indexOf('\n', i);
-      i = j < 0 ? n : j;
-      continue;
-    }
-    if (c == '/' && i + 1 < n && source[i + 1] == '*') {
-      final j = source.indexOf('*/', i + 2);
-      i = j < 0 ? n : j + 2;
-      continue;
-    }
-    if (c == "'" || c == '"') {
-      final quote = c;
-      i++;
-      while (i < n) {
-        // A backslash escapes the next character. Compared by code unit so the
-        // scanner's own source holds no raw string of a lone backslash, which
-        // is what made this stripper read its closing quote as escaped.
-        if (source.codeUnitAt(i) == 0x5C) {
-          i += 2;
-          continue;
-        }
-        if (source[i] == quote) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      out.write('""');
-      continue;
-    }
-    out.write(c);
-    i++;
-  }
-  return out.toString();
-}
+const String _allowlistPath = 'test/layout_proof_fonts_allowlist.txt';
 
 final _renders = RegExp(r'pumpWidget');
 final _measures = RegExp(

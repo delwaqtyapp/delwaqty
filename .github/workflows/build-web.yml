@@ -126,7 +126,7 @@ jobs:
           fi
           echo "web build produced $(find build/web -type f | wc -l) files for sha ${GITHUB_SHA}"
       - name: Upload web build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: delwaqty-web-${{ github.sha }}
           path: build/web

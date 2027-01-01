@@ -130,7 +130,7 @@ fi
 # print "MUTANT <typo> active" while no rule of that name was ever switched off. A rule that adds a
 # mutant adds its name here, and a name missing from here is refused loudly rather than ignored.
 # `none` is the baseline rather than a mutant, and is accepted because that is what an unset run means.
-MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_id_raw_reader hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo hold_id_no_producer no_hold_id_answer no_hold_lane_registry no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
+MUTANT_NAMES="baseline_ignored baseline_missing_ok cancelled_supersede_blind queued_reads_as_missing carry_ancestor_always composite_approver double_judge_run error_reads_as_skip first_parent_blind global_supersede harness_always_required hold_id_raw_reader hold_raw_reader merge_absent_skips_parents merge_always_revert merge_parents_blind naive_lane_registry no_anchoring no_api_retry no_approver_registry no_cancelled_guard no_carry no_cr_producer_strip no_cr_strip no_disagreement_refusal no_harness_required no_headless_nogo hold_id_no_producer hold_id_producer no_hold_id_answer no_hold_lane_registry no_inherited_mutant_guard no_lane_alias no_lane_canon_fold no_lane_registry no_marker_strict no_master_revert no_missing_producer no_path_quote no_money_paths no_producer_canon no_restore_route no_revert_cap no_revert_retry no_rpc_rule no_rule_file_money no_security no_staleness no_sticky_hold no_supersede no_union_subtract normed_hold_lane one_run_per_context order_by_created prefix_hold_lane producer_any_registered producer_from_any_head producer_is_approver raw_producer_compare raw_producer_field retry_server_errors self_written_required strict_head swallow_revert_read_failure verdict_field_order workflow_path_substring"
 if [ "$MUTANT_FLAG_SET" = 1 ] && [ "$MUTANT_FLAG" != "none" ]; then
   case " $MUTANT_NAMES " in
     *" $MUTANT_FLAG "*) ;;
@@ -1102,7 +1102,7 @@ gate() {
       #     #2335. The answering lane must be on the registry for the same reason the GO side
       #     requires it: an id written by a name nobody can look up is a name approving by nobody.
       answer=0
-      local gseq gid gkind gkey ghead gans
+      local gseq gid gkind gkey ghead gans gis_prod gp
       if [ "$MUTANT" = "hold_raw_reader" ]; then
         # The regression this case exists to catch: a second reader, matching raw bodies instead of
         # parsed verdicts. Under it a GO quoted inside a fence answers the HOLD it quotes, and a
@@ -1133,11 +1133,24 @@ gate() {
         # field is empty too - a GO the gate refuses as an approval, answering a refusal nobody
         # named.
         # The answering GO has to be one the gate would accept as an approval: a registered single
-        # lane AND a producer that names one. Without the second test a GO that the GO path refuses
-        # for carrying no PRODUCED BY could still lift a refusal, so a lane could answer a HOLD with a
-        # verdict that is not an approval - lifting a refusal without signing anything. zhold11 holds
-        # that.
+        # lane, a producer that names one, and NOT a lane this head names as a producer. The last is
+        # the subtraction the approval path already makes - a lane cannot approve the change it
+        # produced - and the same sentence has to be true on this path, or the producing lane lifts
+        # the refusal on the change it wrote. Measured by the security lane on #2342 at 1565c992, on
+        # a tool/ path: HOLD from code reviewer, GO security reviewer, GO money chain lane, and GO
+        # CI lane carrying ANSWERS with PRODUCED BY ci lane was GATE PASS, and the identical comments
+        # without the answering GO are refused. It is not a new rule: which lanes the head names as
+        # producers is already read into pset above, and this asks the same question the approver
+        # subtraction asks. Without the producer test itself a GO the GO path refuses for carrying no
+        # PRODUCED BY could still lift a refusal, so a lane could answer a HOLD with a verdict that is
+        # not an approval - zhold11 holds that.
+        gis_prod=0
+        for gp in "${pset[@]:-}"; do
+          [ -n "$gp" ] || continue
+          [ "$gp" = "$gkey" ] && { gis_prod=1; break; }
+        done
         if [ "$MUTANT" != "no_hold_id_answer" ] && [ -n "$gans" ] && [ -n "$gkey" ] \
+           && { [ "$MUTANT" = "hold_id_producer" ] || [ "$gis_prod" = 0 ]; } \
            && { [ "$MUTANT" = "hold_id_no_producer" ] || [ -n "$(canon_set "$_gp")" ]; } \
            && { [ "$MUTANT" = "no_hold_lane_registry" ] || lane_registered "$gkey" approver; } \
            && answers_id "$gans" "$hcid"; then
@@ -1150,7 +1163,7 @@ gate() {
       # it, so a refusal for the field must not pre-empt the answer.
       [ "${answer:-0}" = 1 ] && continue
       if [ -z "$hlane" ]; then
-        echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY, or answer this comment by id: a GO naming this head with ANSWERS: $hcid lifts it. ANSWERS takes a list - `ANSWERS: 8259615322, 8260391309`, or one ANSWERS line per HOLD - so one GO can answer every HOLD it means to."
+        echo "REFUSED: a HOLD carries no lane, so it cannot be answered. Ask the holder to name itself in APPROVED BY, or answer this comment by id: a GO naming this head with ANSWERS: $hcid lifts it. ANSWERS takes a list - 'ANSWERS: 8259615322, 8260391309' - or one ANSWERS line per HOLD, so one GO can answer every HOLD it means to."
         fails=$((fails+1)); continue
       fi
       # (a) The same registry test the GO side has always made, made here. A field that is not a
@@ -1158,7 +1171,7 @@ gate() {
       # "no lane named", both are refused, and the refusal names the route out, because the holder
       # cannot edit the comment and a second HOLD does not retire the first.
       if [ "$MUTANT" != "no_hold_lane_registry" ] && ! lane_registered "$hlane" approver; then
-        echo "REFUSED: a HOLD at this head names APPROVED BY '$hlane', which is not a registered approving lane (tool/lanes.txt). No GO may name that field - one under it is refused as an approval by nobody - so no lane could ever answer this HOLD by name, and a HOLD that cannot be answered is a veto rather than a refusal. Ask the holder to name itself in APPROVED BY, or answer this comment by id: a GO naming this head with ANSWERS: $hcid lifts it. ANSWERS takes a list - `ANSWERS: 8259615322, 8260391309`, or one ANSWERS line per HOLD - so one GO can answer every HOLD it means to."
+        echo "REFUSED: a HOLD at this head names APPROVED BY '$hlane', which is not a registered approving lane (tool/lanes.txt). No GO may name that field - one under it is refused as an approval by nobody - so no lane could ever answer this HOLD by name, and a HOLD that cannot be answered is a veto rather than a refusal. Ask the holder to name itself in APPROVED BY, or answer this comment by id: a GO naming this head with ANSWERS: $hcid lifts it. ANSWERS takes a list - 'ANSWERS: 8259615322, 8260391309' - or one ANSWERS line per HOLD, so one GO can answer every HOLD it means to."
         fails=$((fails+1)); continue
       fi
       echo "REFUSED: $hlane posted a HOLD and has not posted a GO of its own naming this head since. Another lane's GO does not answer it, and neither does a GO at an older head. A GO from any registered lane naming this head with ANSWERS: $hcid lifts it, and ANSWERS takes a list, so one GO can answer several HOLDs."
@@ -2180,6 +2193,17 @@ APPROVED BY: cashier-lane" 3)" > "$tmp/zp8.json"
     "$(cmt "$(printf 'HEAD: %s\nVERDICT: GO\nAPPROVED BY: code reviewer\nANSWERS: 5001' "$head")" 5002)" > "$tmp/zhold11.json"
   run_case "zhold11 a GO that names no producer cannot answer a HOLD by id" 2 "$tmp/code.json" "ci lane" "" "$tmp/zhold11.json" "" "posted a HOLD"
 
+  # The producing lane must not lift a refusal on the change it produced. The approval path subtracts
+  # it by name; the id route did not, so a producer could answer a HOLD with a GO whose ANSWERS named
+  # the HOLD's comment. Measured by the security lane on #2342 at 1565c992 on a tool/ path: these four
+  # comments were GATE PASS, and the same comments without the answering GO are refused - so the
+  # producing lane cleared a refusal while the head merged on the other two lanes' approvals.
+  w "$(cmt "$(body "$head" HOLD 'code reviewer' 'ci lane')" 1)" \
+    "$(cmt "$(body "$head" GO 'security reviewer' 'ci lane')" 2)" \
+    "$(cmt "$(body "$head" GO 'money chain lane' 'ci lane')" 3)" \
+    "$(cmt "$(bansw "$head" 'ci lane' 'ci lane' 1)" 4)" > "$tmp/zhold12.json"
+  run_case "zhold12 the producing lane cannot lift a HOLD by naming its id" 2 "$tmp/money.json" "ci lane" "" "$tmp/zhold12.json" "" "posted a HOLD"
+
   # The lane that answers by id must be on the registry, and the HOLD must still stand when it is
   # not: an id written by a name nobody can look up is a name approving by nobody, the same rule the
   # GO side makes.
@@ -2919,6 +2943,7 @@ mutations() {
   mutate no_hold_lane_registry zhold2 zhold8
   mutate no_hold_id_answer zhold3 zhold9 zhold10
   mutate hold_id_no_producer zhold11
+  mutate hold_id_producer zhold12
   mutate hold_id_raw_reader zhold6
   mutate raw_producer_field zph
   mutate no_marker_strict zmk

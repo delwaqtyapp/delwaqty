@@ -392,6 +392,29 @@ of that line and requires it to match a name in `tool/lanes.txt`, ignoring case 
 - Every GO on one pull request must name the same producer. Two different names are refused as
   "the GO verdicts disagree about PRODUCED BY", even when both names are registered.
 
+`APPROVED BY` on a HOLD is read the same way: a HOLD whose field is not a registered approving lane
+names no lane, and it is refused the way an empty field is refused. A HOLD is lifted either by a
+later GO at the same head from the lane it names, or by a GO from any registered lane carrying
+`ANSWERS: <the HOLD comment's id>`. The second route exists because the first can have nobody in it:
+#2335 carried prose in that field on two HOLDs, no GO could ever equal a sentence, and the two
+refusals stood at every head the pull request would ever have. `ANSWERS` is read from the field
+block, so one inside a fence or a quote is text and answers nothing. It takes a list - `ANSWERS:
+8259615322, 8260391309`, or one `ANSWERS` line per HOLD - so one GO can answer every HOLD it means
+to; #2335 carries two, and a lane that answered one and was refused on the other would read it as
+the fix not working. The answering GO is an ordinary GO: it must name the head, one registered lane
+and a producer, and when it does it counts as that lane's approval like any other. It must also not
+be a lane the head names as a producer: the approval path already subtracts the producing lane, and a
+producer that could lift a refusal on its own change would make that statement true on one path and
+only implied on the other.
+
+The lane route is the exception, and it is written down rather than left to be inferred: it does not
+subtract the producing lane. The lane that answers by name is the lane that holds, so the only refusal
+it can lift is one it posted itself - the same act as any lane withdrawing its own verdict. What the
+lane route does not prove is that the lane which posted the HOLD is the lane it named (R14), so a
+producer that writes another lane's name in its own HOLD can still answer it by name. That is the
+authorship limit, not a rule this file can enforce; the id route is the route that needs the
+subtraction built in, because there the answering lane is answering a refusal it did not post.
+
 The bare name is also what `git log --format=%an` carries for the lane's commits, so one form
 satisfies both the gate and the commit author.
 

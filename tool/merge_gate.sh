@@ -2784,8 +2784,8 @@ mutations() {
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag zah zai zaj
-  mutate anchor_renamed_job zaa
-  mutate anchor_underived_conclusion zaa
+  mutate anchor_renamed_job zaa zaa2
+  mutate anchor_underived_conclusion zaa zaa2
   mutate wf_always_step zc4
   mutate wf_dispatch_not_on_rerun zc11
   mutate verdict_field_order zfo

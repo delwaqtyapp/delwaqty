@@ -392,6 +392,14 @@ of that line and requires it to match a name in `tool/lanes.txt`, ignoring case 
 - Every GO on one pull request must name the same producer. Two different names are refused as
   "the GO verdicts disagree about PRODUCED BY", even when both names are registered.
 
+`APPROVED BY` on a HOLD is read the same way: a HOLD whose field is not a registered approving lane
+names no lane, and it is refused the way an empty field is refused. A HOLD is lifted either by a
+later GO at the same head from the lane it names, or by a GO from any registered lane carrying
+`ANSWERS: <the HOLD comment's id>`. The second route exists because the first can have nobody in it:
+#2335 carried prose in that field on two HOLDs, no GO could ever equal a sentence, and the two
+refusals stood at every head the pull request would ever have. `ANSWERS` is read from the field
+block, so one inside a fence or a quote is text and answers nothing.
+
 The bare name is also what `git log --format=%an` carries for the lane's commits, so one form
 satisfies both the gate and the commit author.
 

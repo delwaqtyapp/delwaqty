@@ -31,10 +31,24 @@ CAP_HANDLED_BY_CALLER = ("check_secret_history",)
 def report(findings, kind="error", heading="findings", cap=ANNOTATION_CAP, stream=None):
     """Annotate up to `cap` findings, say how many were withheld, and write all of them to the summary.
 
+    WITH NO STEP SUMMARY, EVERY FINDING IS PRINTED. The cap is GitHub's, not a terminal's: a local
+    run has no summary for a reader to fall back on, so capping there would withhold findings from
+    the run a lane uses to check its own work - the exact failure this module exists to remove,
+    moved from CI to the developer's terminal.
+
     Returns the number of findings reported, so a caller's total line and this one cannot drift.
     """
     findings = [str(f).replace("\n", " ") for f in findings]
     out = stream if stream is not None else sys.stdout
+    if not os.environ.get("GITHUB_STEP_SUMMARY"):
+        # NO SUMMARY, SO NOTHING IS WITHHELD. The cap exists to fit GitHub's annotation limit,
+        # not a terminal: a local run has no summary to point at, and withholding findings there
+        # would remove them from the run a lane uses to check its own work before pushing - a
+        # worse truncation than the one this module was written for, and one no CI annotation
+        # limit explains.
+        for f in findings:
+            print("::%s::%s" % (kind, f), file=out)
+        return len(findings)
     truncated = len(findings) > cap
     # One slot of the cap is spent on the line that says the rest are withheld: an announcement
     # that is itself truncated away would leave a reader counting nine annotations and believing

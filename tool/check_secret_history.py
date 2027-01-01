@@ -258,6 +258,11 @@ def _emit_annotations(annotations, stream=None):
     the bound instead of trusting the order of two loops.
     """
     out = stream if stream is not None else sys.stdout
+    if not os.environ.get("GITHUB_STEP_SUMMARY"):
+        # Same rule as gha.report: with no summary to point at, nothing is withheld.
+        for text in annotations:
+            print(('::error' + text) if text.startswith('::') else ('::error ' + text), file=out)
+        return len(annotations)
     truncated = len(annotations) > gha.ANNOTATION_CAP
     shown = annotations[:gha.ANNOTATION_CAP - 1] if truncated else annotations
     for text in shown:
@@ -304,9 +309,28 @@ def self_test():
     import io
     many = ['file=f%d,line=1::NEW secret finding (r) in f%d:1 at commit c' % (i, i) for i in range(30)]
     many += ['::register entry stale-%d no longer appears in the sweep' % i for i in range(10)]
-    buf = io.StringIO()
-    printed = _emit_annotations(many, stream=buf)
-    lines = [l for l in buf.getvalue().splitlines() if l]
+    # WITH a summary path the cap applies; without one nothing is withheld, because a local run
+    # has no summary to fall back on and dropping findings there is worse than the CI truncation.
+    sumpath = os.path.join(tempfile.mkdtemp(), 'summary.md')
+    previous = os.environ.get('GITHUB_STEP_SUMMARY')
+    os.environ['GITHUB_STEP_SUMMARY'] = sumpath
+    try:
+        buf = io.StringIO()
+        printed = _emit_annotations(many, stream=buf)
+        lines = [l for l in buf.getvalue().splitlines() if l]
+        nobuf = io.StringIO()
+        noprinted = None
+        os.environ.pop('GITHUB_STEP_SUMMARY', None)
+        noprinted = _emit_annotations(many, stream=nobuf)
+        nolines = [l for l in nobuf.getvalue().splitlines() if l]
+    finally:
+        if previous is None:
+            os.environ.pop('GITHUB_STEP_SUMMARY', None)
+        else:
+            os.environ['GITHUB_STEP_SUMMARY'] = previous
+    report_case('with no summary path every finding is printed, not capped',
+                noprinted == len(many) and len(nolines) == len(many),
+                'printed=%s lines=%d of %d' % (noprinted, len(nolines), len(many)))
     report_case('the printed annotation count is bounded by the cap',
                 printed == gha.ANNOTATION_CAP and len(lines) == gha.ANNOTATION_CAP,
                 'printed=%d lines=%d' % (printed, len(lines)))

@@ -74,6 +74,17 @@ def main():
     check("no summary path still annotates", len([l for l in lines if l.startswith("::error::")]) == 1)
     check("no summary path returns the count", n == 1)
 
+    # NO SUMMARY PATH, OVER THE CAP: every finding is printed. The cap is GitHub's annotation
+    # limit, not a terminal's, and with no summary to point at a capped run would withhold the
+    # rest from a local run - where a lane checks its own work. The single-finding case above
+    # could not catch that, which is why this one exists at a size where the cap would bite.
+    many = ["problem %d" % i for i in range(40)]
+    n, lines = _run(many, summary_path=None)
+    printed = [l for l in lines if l.startswith("::error::")]
+    check("with no summary path every finding is printed", len(printed) == 40, "got %d" % len(printed))
+    check("and no line claims a summary that does not exist",
+          not any("step's summary" in l for l in lines), repr([l for l in lines if "summary" in l][:1]))
+
     # A finding holding a newline cannot break the annotation protocol.
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, "summary.md")
@@ -87,7 +98,7 @@ def main():
     if failures:
         print("test_gha: %d failure(s)" % len(failures))
         return 1
-    print("test_gha: 12 cases ok")
+    print("test_gha: 14 cases ok")
     return 0
 
 

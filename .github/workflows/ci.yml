@@ -199,7 +199,7 @@ jobs:
         # whatever gen-l10n produced is the authority, so hand it over instead of
         # asking the next person to reproduce the toolchain.
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gen-l10n-output
           path: lib/l10n
@@ -921,7 +921,7 @@ jobs:
             test/features/customer/commerce/order_tracking_out_for_delivery_timestamp_test.dart
       - name: Upload coverage
         if: ${{ needs.changes.outputs.dart != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-report
           path: coverage/lcov.info
@@ -1058,7 +1058,7 @@ jobs:
         # if: failure() could sweep in unrelated or checked-in files that sit
         # under a matching path even when no golden ran.
         if: ${{ failure() && needs.changes.outputs.dart != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-failures
           path: ${{ runner.temp }}/golden-failures
@@ -1108,7 +1108,7 @@ jobs:
       - name: Upload generated goldens
         # Same shape as the golden-failures upload: the artifact is the
         # evidence, and the lane commits it via the API after looking at it.
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: generated-goldens
           path: test/features/customer/home/goldens/
@@ -1737,7 +1737,7 @@ jobs:
         # the same rows the step summary renders, so the classification can be read from
         # outside the run without a log download.
         if: ${{ always() && needs.changes.outputs.db != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pgtap-classification
           path: ${{ runner.temp }}/assertion_counts.tsv

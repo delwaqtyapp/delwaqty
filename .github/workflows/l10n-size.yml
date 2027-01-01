@@ -115,7 +115,7 @@ jobs:
           PYEOF
 
       - name: Upload the size report (not the APK)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: l10n-size-${{ matrix.flavor }}
           path: size-${{ matrix.flavor }}.md

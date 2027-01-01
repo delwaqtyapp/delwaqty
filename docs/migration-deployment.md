@@ -235,7 +235,7 @@ WHERE n.nspname = 'public' AND p.proname = 'cashier_create_shop'
 | --- | --- | --- | --- | --- |
 | `98e08cea` | 2778 | the 1381 body | accept it | restore it |
 | `727cca2a` | 5135 | 1387's own body | refuse: the pre-image guard at lines 146-149 raises the drift exception naming `727cca2a` / 5135, before the objects-already-exist guard at line 191 is ever reached | notice it is its own body and proceed |
-| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse - psql returns 3 for the script error under `ON_ERROR_STOP`, and the applier reports 1 when the registry shows the version did not land | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
+| `8bb0b09c` | 355 | 1444's delegating wrapper | refuse, exit 1 | accept it as a known successor, print a NOTICE, and complete into the PARTIAL REVERT warning |
 
 Every md5 here is over the body as PostgreSQL stores it in `prosrc`, including the
 newlines immediately inside the dollar quote. Hash the text without them and every
@@ -260,6 +260,11 @@ runs 1381's body, so the 1444 ownership fix is GONE at the door the shipped
 cashier calls. The applier never produces this - it rolls 1444 back first - but a
 hand run does, so read this line before you stop.
 ```
+
+Run by hand, psql under `ON_ERROR_STOP` returns 3 for a script error like the
+migration's refusal above; the applier maps that to exit 1 when the registry shows
+the version did not land. The table cells in this page name the applier's codes
+throughout, so a 3 seen at a psql prompt is not the applier's outcome-unknown 3.
 
 A zero exit here is a completed rollback of 1387 and a half-removed 1444: the
 ownership fix is gone at the door the shipped cashier calls. Do not decide that
@@ -289,7 +294,10 @@ with `version = '1387'` and a reason that names the partial case in words - "If
 1444 ownership fix is gone at that door) while 1444's three-argument function
 remains". A scripted caller that sees rc 0 should read that row. Where
 `rollback_records` does not exist (a database predating 1038) the rollback says so
-in a NOTICE instead, because it cannot write the row there.
+in a NOTICE instead, because it cannot write the row there - and a script that
+reads only that table must not treat the absence as "no partial state". Absent
+means the fact cannot be read from the table here, not that there is nothing to
+report; on such a database run the query above instead.
 
 The WARNING above is therefore for the person watching a hand run; the record and
 this query are what survive a caller that does not read warnings.

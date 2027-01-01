@@ -50,6 +50,14 @@ String stripCommentsAndStrings(String source) {
       i += triple ? 3 : 1;
       while (i < n) {
         if (triple) {
+          // A backslash escapes the next character inside a non-raw triple
+          // string too. Without this, a literal ending in an escaped quote closes
+          // early, the stray quote opens a string, and the scan swallows the rest
+          // of the file - the same desync as the raw-string case, one shape over.
+          if (!raw && source.codeUnitAt(i) == 0x5C) {
+            i += 2;
+            continue;
+          }
           if (source.startsWith(quote * 3, i)) {
             i += 3;
             break;

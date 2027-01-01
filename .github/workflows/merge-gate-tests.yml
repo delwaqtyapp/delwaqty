@@ -149,6 +149,25 @@ jobs:
     # half hour wait, and the queue behind it pays for that.
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    # 180 MINUTES, CHOSEN, NOT DEFAULTED - the same rule as the self-test job above. A job with no
+    # bound gets six hours, and while this job runs its log cannot be read: the logs endpoint answers
+    # BlobNotFound until the job completes, so a night that hangs prints nothing anybody can fetch
+    # and reads as a job still running. A nightly that nothing waits on is still a thing that can
+    # hang, and this bound is the only detector of it.
+    # Measured over the six scheduled runs before this change, from each job's own start and finish
+    # times: 1h10m29s (52092883208), 1h09m05s (52283706465), 54m50s (52504800436), 1h07m16s
+    # (52732585474), 56m55s (52950233689) and 1h25m38s (53128677307) - a 1.56x spread, worst
+    # 1h25m38s. 180 leaves 94 minutes over that worst one, more than a doubling of the per-run cost
+    # inside the fifty, and still ends a hang at half the default's cost.
+    # WHAT IT DOES NOT DO, written so it holds under either reading of GitHub's behaviour. The
+    # reporter step at the bottom is always(), so it MAY still run after a timeout - and a hard
+    # timeout is not a guarantee that a later step gets to run. The two readings of that are live
+    # and this comment does not settle them: always() is documented as returning true even when a
+    # job is cancelled, and a job cancelled by its own timeout is also not a job that continues to
+    # run. What is true either way is the part that matters here: the run list stays the reliable
+    # place a hang shows up, and the nightly issue is the hoped-for one. The bound turns a silent
+    # six-hour hole into a cancelled run somebody can see; it does not promise a nightly issue.
+    timeout-minutes: 180
     # issues: write is for the reporter step at the bottom of this job and nothing else: a red night
     # opens an issue and a green one closes it. Everything above it reads the checkout.
     permissions:

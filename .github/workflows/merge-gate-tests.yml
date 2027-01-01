@@ -26,10 +26,44 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # Safe to cancel here specifically: this workflow publishes no required context. The six required
+  # ones are Analyze & Format, Test, Secret scan and pgTAP RLS negative tests (ci.yml),
+  # adr-convention, and verdict-lanes (merge-gate.yml), and none of them is a job in this file, so a
+  # cancelled run here can never leave a cancelled required check on a pull request. That is not a
+  # promise to trust: tool/check_cancellable_workflows.py fails if a required context's job is ever
+  # moved into this file, and workflow-lint.yml runs it on every pull request.
+  #
+  # WHAT IT SAVES, MEASURED. Step 10 of the self-test job below - the mutant sweep - is the most
+  # expensive thing in the merge path: 2h 28m 02s at 70b15161 (17:40:17Z to 20:08:19Z), 1h 47m 21s
+  # on the push run at a84bb531 (17:38:06Z to 19:25:27Z), and 1h 10m 43s at run 51421201099, the
+  # figure recorded against the step. Two of those runs started two minutes apart and differ by 40%,
+  # so the cost is real and it varies. A push that supersedes an in-flight run spends that whole
+  # sweep on a head nobody can merge - which is the work cancel-in-progress exists to throw away.
+  # merge-gate.yml cancels nothing, on purpose and with its own measurements: there a cancelled
+  # suite swallows a verdict. Here there is no verdict to swallow.
+  #
+  # The group is per workflow and per ref, so one branch's push cannot cancel another branch's run,
+  # and a push to master cannot cancel a pull request's.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   self-test:
     name: Merge gate self-test
     runs-on: ubuntu-latest
+    # 240 MINUTES, CHOSEN, NOT DEFAULTED. A job with no bound gets GitHub's six hours, and while this
+    # job runs its log cannot be read - the logs endpoint answers BlobNotFound until the job
+    # completes - so a step that hangs prints nothing anybody can fetch and reads as a job still
+    # running. The bound is what turns that into a signal, and that is what it is for: a hang
+    # detector, not a target for a slow sweep.
+    # 240 because the sweep is measured at 1h 10m 43s, 1h 47m 21s and 2h 28m 02s, and the two later
+    # figures are the same step in two runs started two minutes apart - a 40% spread, so a bound set
+    # close to the worst observation would cancel real sweeps. Four hours leaves 92 minutes over the
+    # worst of them and still ends a hang at two thirds of the default's cost.
+    # If a legitimate sweep ever needs more than this, raise the number in a change that says why.
+    # Deleting the bound to get a green puts the six-hour hole back.
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:

@@ -149,6 +149,20 @@ jobs:
     # half hour wait, and the queue behind it pays for that.
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    # 180 MINUTES, CHOSEN, NOT DEFAULTED - the same rule as the self-test job above. A job with no
+    # bound gets six hours, and while this job runs its log cannot be read: the logs endpoint answers
+    # BlobNotFound until the job completes, so a night that hangs prints nothing anybody can fetch
+    # and reads as a job still running. A nightly that nothing waits on is still a thing that can
+    # hang, and this bound is the only detector of it.
+    # Measured over the six scheduled runs before this change, from each job's own start and finish
+    # times: 1h10m29s (52092883208), 1h09m05s (52283706465), 54m50s (52504800436), 1h07m16s
+    # (52732585474), 56m55s (52950233689) and 1h25m38s (53128677307) - a 1.56x spread, worst
+    # 1h25m38s. 180 leaves 94 minutes over that worst one, more than a doubling of the per-run cost
+    # inside the fifty, and still ends a hang at half the default's cost.
+    # WHAT IT DOES NOT DO: a timed-out job is a cancelled job, and the reporter step at the bottom
+    # does not run after a cancel, so a timeout turns a silent six-hour hang into a visible
+    # cancelled run rather than into a nightly issue. The run list is where it shows.
+    timeout-minutes: 180
     # issues: write is for the reporter step at the bottom of this job and nothing else: a red night
     # opens an issue and a green one closes it. Everything above it reads the checkout.
     permissions:

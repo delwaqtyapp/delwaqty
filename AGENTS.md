@@ -398,7 +398,11 @@ later GO at the same head from the lane it names, or by a GO from any registered
 `ANSWERS: <the HOLD comment's id>`. The second route exists because the first can have nobody in it:
 #2335 carried prose in that field on two HOLDs, no GO could ever equal a sentence, and the two
 refusals stood at every head the pull request would ever have. `ANSWERS` is read from the field
-block, so one inside a fence or a quote is text and answers nothing.
+block, so one inside a fence or a quote is text and answers nothing. It takes a list - `ANSWERS:
+8259615322, 8260391309`, or one `ANSWERS` line per HOLD - so one GO can answer every HOLD it means
+to; #2335 carries two, and a lane that answered one and was refused on the other would read it as
+the fix not working. The answering GO is an ordinary GO: it must name the head, one registered lane
+and a producer, and when it does it counts as that lane's approval like any other.
 
 The bare name is also what `git log --format=%an` carries for the lane's commits, so one form
 satisfies both the gate and the commit author.

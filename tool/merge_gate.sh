@@ -2782,7 +2782,7 @@ PRODUCED BY: |" 2)" \
 # What this does not do: it does not make a line's claim true. A mutant that reddens eight cases
 # because it disables one rule still says nothing about which of them would notice the rule changing.
 mutations() {
-  local rc=0
+  local rc=0 named=0 empty=0 unclaimed=0 stale=0
   local baseline_file
   baseline_file="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mutant_red_baseline.txt"
   # baseline_for <mutant> -> the cases that mutant reddens without its line naming them, one per line.
@@ -2824,9 +2824,9 @@ mutations() {
     printf '%s\n' "$out" | grep -E '^(FAIL|self-test)'
     for want in "$@"; do
       if red_for "$out" "$want"; then echo "    OK: case $want went red without the rule"
-      else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; fi
+      else echo "    BAD: case $want stayed green without the rule - the test proves nothing"; rc=1; named=$((named+1)); fi
     done
-    [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; }
+    [ "$reds" = 0 ] && { echo "    BAD: nothing went red at all"; rc=1; empty=$((empty+1)); }
     base=$(baseline_for "$m")
     # (c) a red nobody claims. The message names the two ways to claim it, because the failure is
     # about a decision (is this rule load-bearing for that case?) rather than a mistake to correct.
@@ -2837,7 +2837,7 @@ mutations() {
       if [ "$claimed" = 0 ] && grep -qxF -- "$r" <<<"$base"; then claimed=1; fi
       if [ "$claimed" = 0 ]; then
         echo "    BAD: case $r went red and neither the $m line nor the baseline claims it - name it on the $m line, or record '$m $r' in tool/mutant_red_baseline.txt"
-        rc=1
+        rc=1; unclaimed=$((unclaimed+1))
       fi
     done <<<"$red_names"
     # (d) a baseline entry that has stopped reddening. This is the half that makes the file a ratchet:
@@ -2847,7 +2847,7 @@ mutations() {
       [ -n "$r" ] || continue
       if ! grep -qxF -- "$r" <<<"$red_names"; then
         echo "    BAD: baseline entry '$m $r' no longer reddens - delete it; an entry that cannot be reproduced records what used to be true, not what is"
-        rc=1
+        rc=1; stale=$((stale+1))
       fi
     done <<<"$base"
   }
@@ -2860,7 +2860,7 @@ mutations() {
   mutate queued_reads_as_missing cq1
   mutate no_lane_registry z4 zpg4 zsup2
   mutate naive_lane_registry zal2 zal4 zdb
-  mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2
+  mutate no_sticky_hold d g t v w zal6 zpb zpe zpf zpf2 zhold1 zhold2 zhold5 zhold6 zhold7 zhold8 zhold11 zhold12
   mutate no_money_paths a carry5 h i j l q rr1 rr5 rr6 z z2 z3 zal zh zp1 zp2 zpa zq zr
   mutate no_rule_file_money rr1 rr5 rr6
   # one_run_per_context restores the old reader: one run per name, newest completed_at, no count. cr1
@@ -2925,9 +2925,9 @@ mutations() {
   # The rules the registry work added on 2026-12-10: an approver must be a registered lane, the
   # producer and the approver are keyed the same way, and the workflow that runs the gate is
   # anchored to the base commit.
-  mutate no_approver_registry zp zs
-  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zp7 zp9 zr zsup5
-  mutate no_lane_alias zal zal2 zal3 zal4 zal5
+  mutate no_approver_registry zp zs zhold4
+  mutate no_lane_canon_fold zal zal2 zal3 zal4 zal5 zal6 zp7 zp9 zr zsup5
+  mutate no_lane_alias zal zal2 zal3 zal4 zal5 zal6
   mutate no_producer_canon zh zp1 zp2 zp9 zpa zq zr
   mutate no_union_subtract zh zp1 zp2 zp9 zpa
   mutate composite_approver zp5 zp7
@@ -2935,11 +2935,11 @@ mutations() {
   mutate no_disagreement_refusal zp9
   mutate no_supersede zpd
   mutate global_supersede zpc
-  mutate prefix_hold_lane zpf
+  mutate prefix_hold_lane g zpf zhold1
   mutate no_headless_nogo zpg
   mutate order_by_created zpg3 zsup4
   mutate producer_any_registered zsup2 zpg4
-  mutate hold_raw_reader zpf2 zpf3
+  mutate hold_raw_reader zpf2 zpf3 zhold3 zhold9 zhold10
   mutate no_hold_lane_registry zhold2 zhold8
   mutate no_hold_id_answer zhold3 zhold9 zhold10
   mutate hold_id_no_producer zhold11
@@ -2954,7 +2954,17 @@ mutations() {
   mutate self_written_required zctx1
   mutate no_anchoring zab zac zad zae zaf zag zah
   mutate verdict_field_order zfo
-  echo "mutations: $([ "$rc" = 0 ] && echo 'every rule has a red case' || echo 'A RULE HAS NO RED CASE')"
+  # WHICH condition fired, and how many of each. Four different failures set the same exit code, and
+  # the old closing line named one of them - "A RULE HAS NO RED CASE" - for all four. On 1 Jan 2027 a
+  # sweep failed with fifteen unclaimed reds and printed that sentence, which was not true of any of
+  # them, while the individual BAD lines a screen above said what was. The summary is the line a
+  # reader quotes, so it has to be the line that identifies the state: four counts, printed whether
+  # they are zero or not, so a reader can tell "nothing went red" from "something went red unclaimed".
+  if [ "$rc" = 0 ]; then
+    echo "mutations: every rule has a red case ($named named-case green(s), $empty empty red set(s), $unclaimed unclaimed red(s), $stale stale baseline entr(ies))"
+  else
+    echo "mutations: FAILED - $named case(s) a line names stayed green, $empty mutant(s) reddened nothing, $unclaimed unclaimed red(s), $stale stale baseline entr(ies)"
+  fi
   return $rc
 }
 

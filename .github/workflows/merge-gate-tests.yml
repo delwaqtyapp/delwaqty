@@ -159,13 +159,14 @@ jobs:
     # (52732585474), 56m55s (52950233689) and 1h25m38s (53128677307) - a 1.56x spread, worst
     # 1h25m38s. 180 leaves 94 minutes over that worst one, more than a doubling of the per-run cost
     # inside the fifty, and still ends a hang at half the default's cost.
-    # WHAT IT DOES NOT DO, stated in both directions. The reporter step at the bottom is written to
-    # run after a cancel - its condition is always() - so a timed-out job should still open or close
-    # the nightly issue, and the bound is not buying silence where a report used to be. But a hard
-    # timeout is not a guarantee that a later step gets to run: the runner may be gone. So the run
-    # list stays the reliable place a hang shows up, and the issue is the hoped-for one. The bound
-    # turns a silent six-hour hole into a cancelled run somebody can see; it does not promise a
-    # nightly issue.
+    # WHAT IT DOES NOT DO, written so it holds under either reading of GitHub's behaviour. The
+    # reporter step at the bottom is always(), so it MAY still run after a timeout - and a hard
+    # timeout is not a guarantee that a later step gets to run. The two readings of that are live
+    # and this comment does not settle them: always() is documented as returning true even when a
+    # job is cancelled, and a job cancelled by its own timeout is also not a job that continues to
+    # run. What is true either way is the part that matters here: the run list stays the reliable
+    # place a hang shows up, and the nightly issue is the hoped-for one. The bound turns a silent
+    # six-hour hole into a cancelled run somebody can see; it does not promise a nightly issue.
     timeout-minutes: 180
     # issues: write is for the reporter step at the bottom of this job and nothing else: a red night
     # opens an issue and a green one closes it. Everything above it reads the checkout.

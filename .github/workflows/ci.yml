@@ -1680,6 +1680,16 @@ jobs:
             # reported as its real mode with that noted beside it, not as an error.
             python3 tool/count_test_assertions.py --output "$out" --exit-code "$rc" --record "$RUNNER_TEMP/assertion_counts.tsv" "$f" || true
           done
+          # THE GATE. Until this line, bad was decided by psql's exit code and a grep for
+          # "not ok", so a file that printed its plan and recorded no assertions, and a 0-byte
+          # file that printed nothing at all, both counted as passed - the verdict was computed
+          # by count_test_assertions and printed in the table above, and nothing acted on it.
+          # An empty input is not a pass; that is the same rule check_zero_input_refusal
+          # enforces on the checkers, applied to the tests themselves.
+          python3 tool/count_test_assertions.py --require-recorded "$RUNNER_TEMP/assertion_counts.tsv" || {
+            echo "::error::a file in this run recorded no assertions, or fewer than its declared plan; see the UNRECORDED lines above"
+            exit 1
+          }
           # The run itself is checked against the computed list: the number of files
           # psql was handed must equal the number the workflow worked out above. The
           # old guard compared two numbers derived from the same hand-written list,

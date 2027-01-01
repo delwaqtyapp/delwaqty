@@ -693,6 +693,36 @@ def self_test():
         problems = check_baseline(base, root)
         cases.append((str(any("not in the baseline" in p for p in problems)), "True"))
 
+    with tempfile.TemporaryDirectory() as tmp:
+        # THE GATE, driven through the real path: a source file and the output psql produced
+        # are written to disk, classified, recorded into a tsv, and then read back by the mode
+        # ci.yml runs. Starting from a tsv the test had written itself would prove the branch
+        # exists; the defect is that an empty or silent file survives the whole pipeline, so the
+        # case has to start where the pipeline starts.
+        tsv_gate = Path(tmp) / "gate.tsv"
+        shapes = [
+            ("silent_plan", "SELECT plan(3);\nSELECT ok(true);\n", "1..3\n"),
+            ("short", "SELECT plan(3);\nSELECT ok(true);\n", "1..3\nok 1\n"),
+            ("empty", "", ""),
+            ("good", "SELECT plan(2);\nSELECT ok(true);\n", "1..2\nok 1\nok 2\n"),
+        ]
+        for name, src_text, out_text in shapes:
+            src = Path(tmp) / ("%s.sql" % name)
+            out = Path(tmp) / ("%s.log" % name)
+            src.write_text(src_text, encoding="utf-8")
+            out.write_text(out_text, encoding="utf-8")
+            c = classify(str(src), str(out), 0)
+            verdict, declared, recorded = plan_verdict(src_text, out_text)
+            with open(tsv_gate, "a", encoding="utf-8") as fh:
+                fh.write(record_row("supabase/tests/%s.sql" % name, c, declared, verdict) + "\n")
+        gate = unrecorded_rows(str(tsv_gate))
+        named = "\n".join(gate)
+        cases.append((str("silent_plan.sql" in named), "True"))
+        cases.append((str("short.sql" in named), "True"))
+        cases.append((str("empty.sql" in named), "True"))
+        cases.append((str("good.sql" not in named), "True"))
+        cases.append((str(len(gate) == 3), "True"))
+
     failed = 0
     for got, want in cases:
         if got != want:
@@ -763,6 +793,48 @@ def self_test():
     return 0
 
 
+def unrecorded_rows(path):
+    """Files that recorded nothing, or recorded fewer assertions than they declared.
+
+    THE GATE THE TABLE WAS ALREADY COMPUTING. plan_verdict() returns zero, short, ok or unknown
+    and record_row() writes it, and until now nothing acted on it: ci.yml decided pass or fail
+    from psql's exit code and a grep for "not ok", so a file that printed its plan and no
+    assertions, and a 0-byte file that printed nothing at all, both read green. The annotation
+    cap was the same shape in a different file - a correct number printed where nobody gates
+    on it.
+
+    A file handed to psql that records zero assertions is the finding, plan or no plan: a file
+    with no plan has no declared count to fall short of, and "it ran and asserted nothing" is
+    exactly the case this exists for.
+    """
+    text = read_text(path) or ""
+    problems = []
+    for row in text.splitlines():
+        parts = row.split("\t")
+        if len(parts) < 5:
+            continue
+        mode, name, plan, ok, not_ok = parts[0], parts[1], parts[2], parts[3], parts[4]
+        verdict = parts[6] if len(parts) > 6 else ""
+        note = parts[7] if len(parts) > 7 else ""
+        if mode == "error":
+            # A run that died is the job's business, not this mode's: it is already red there,
+            # and counting it here would name the same file twice for one cause.
+            continue
+        try:
+            recorded = int(ok or 0) + int(not_ok or 0)
+        except ValueError:
+            recorded = 0
+        if recorded == 0:
+            problems.append("%s: recorded no assertions (%s)" % (name, "plan %s, none recorded" % plan if plan else "no plan"))
+        elif verdict == "short":
+            problems.append("%s: recorded %d of a declared plan of %s" % (name, recorded, plan))
+        elif verdict == "zero":
+            problems.append("%s: declared a plan of %s and recorded none" % (name, plan))
+        if note and "ERROR line" in note:
+            problems.append("%s: %s" % (name, note))
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("test_file", nargs="?")
@@ -770,6 +842,9 @@ def main():
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
     ap.add_argument("--table", default=None, help="print the per-file classification as a markdown table")
+    ap.add_argument("--require-recorded", dest="require_recorded", default=None,
+                    help="read a recorded tsv and exit 1 naming every file that recorded no "
+                         "assertions or fewer than it declared; this is the gate, not a report")
     ap.add_argument("--exit-code", dest="exit_code", type=int, default=None,
                     help="the exit code psql returned for this file; the authority on whether it completed")
     ap.add_argument("--write-baseline", dest="write_baseline", default=None)
@@ -795,6 +870,17 @@ def main():
         return 0
     if args.summarize:
         print(summarize(args.summarize))
+        return 0
+    if args.require_recorded:
+        problems = unrecorded_rows(args.require_recorded)
+        for p in problems:
+            print("UNRECORDED: %s" % p, file=sys.stderr)
+        if problems:
+            print("::error::%d file(s) recorded nothing, or fewer assertions than they declared: "
+                  "a run that examined nothing is not a run that found nothing wrong"
+                  % len(problems), file=sys.stderr)
+            return 1
+        print("recorded: every file in the run recorded assertions")
         return 0
     if args.table:
         print(format_table(args.table))

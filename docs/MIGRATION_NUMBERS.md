@@ -1,5 +1,21 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v274. Cut 2027-01-02 08:37 EET by the keeper. 1448 arrives in SECTION 1, in the same commit as the
+migration, because this branch's tree carries `1448_cashier_shop_owner_lookup_by_phone.sql`. The shape is deliberate
+and it is not the shape v272 used for 1444. That section is derived from the tree's distinct
+numbers, and on this branch 1448 IS in the tree, so the pull request's own CI reads a tree containing 1448 and a
+ledger containing its row, and they agree before the merge as well as after it. A section 2 reservation would have been true only until the merge and
+would then have needed a second cut to move it, which is the drift this file exists to prevent. The row cannot drift
+from the file either, because they arrive together or not at all.
+**What this cut does not close, measured rather than hoped.** Until this branch merges, master's own tree does not
+carry 1448 while `db/1448-shop-owner-phone` does, so `tool/check_ledger.py` at master reports one finding -
+`SECTION2_MISSING: db/1448-shop-owner-phone carries 1448_cashier_shop_owner_lookup_by_phone.sql at 1448 and section 2
+has no row for it` - and master's push CI is red for as long as that is true. That is the same window 1444 opened and
+v272 was cut to close, and it is stated here rather than discovered on the next push. The row itself moves nothing
+else: no number is retired, none is renumbered, and no other file in the tree changes. One file count moves with it:
+section 10's .sql total gains the migration, 561 to 562.
+**The split is 129 numbers in the tree and 204 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
 Version v273. Cut 2026-12-31 19:36 EET by the keeper. 1444 moves from section 2 to section 1 because this branch's
 tree carries `1444_cashier_shop_owner_parameter.sql`. v272 below reserved it while the branch was open and said so; that
 was true of master's tree and it stays as history rather than being rewritten, which is why this is a new version and
@@ -297,7 +313,7 @@ a patch sitting in a lane's /downloads is invisible to every scan of this reposi
 
 ## THE LINE, ON ONE LINE
 
-**7 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432, 1433, 1434, 1439 and 1444.** Measured at this cut's head, where 1444 has arrived with the branch; the tree's highest number is 1444. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
+**8 migrations in the tree above production's high-water of 1422: 1423, 1425, 1432, 1433, 1434, 1439, 1444 and 1448.** Measured at this cut's head, where 1444 and 1448 have arrived with their branches; the tree's highest number is 1448. Both figures are re-derived by the two commands below rather than trusted: ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); if (n + 0 > 1422) print n }' | sort -n -u`` prints the numbers above the mark, and ``git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -E '^[0-9]' | awk -F_ '{ n = $1; sub(/[^0-9].*$/, "", n); print n + 0 }' | sort -n | tail -1`` prints the top. Both commands compare the digits before the underscore as a number, not the stem as text: a stem that carries letters IS its digits, so `424a_hardening_acl_and_helpers.sql` is 424, which is below the mark and is excluded by its number rather than by sort order. The earlier form compared `$1` as a string and printed `424a` among the numbers above the mark, a figure the sentence never meant; corrected in its own commit, with the count unchanged.
 
 Both halves, with their sources, and the earlier figure came from production's own registry as it stood that day, read in the 09:00
 session of 2026-12-22 (config-h lease, `max(substring(version::text from '^[0-9]+')::bigint)`, never
@@ -324,7 +340,7 @@ figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
 pushed, is invisible here. So is a patch in a lane's /downloads.
 
-## 1. IN THE TREE at or above 1002 (128 numbers)
+## 1. IN THE TREE at or above 1002 (129 numbers)
 
 **What this heading claims.** At a pull request head, the tree is the tree that pull request becomes, not master - so a migration and its row have to arrive in the same commit, and what reads them is `tool/check_ledger.py --tree-ref HEAD` in CI.
 **The count is derived, not remembered.** The tree's distinct numbers at or above 1002 are printed by
@@ -463,6 +479,7 @@ them.
 | 1434 | 1434_insurance_zero_hold_release.sql | LANDED |
 | 1439 | 1439_acl_residue_invariant_assert.sql | IN THE TREE, NOT APPLIED |
 | 1444 | 1444_cashier_shop_owner_parameter.sql | IN THE TREE, NOT APPLIED - lands with #2335 |
+| 1448 | 1448_cashier_shop_owner_lookup_by_phone.sql | IN THE TREE, NOT APPLIED - lands with #2359; DEPENDENCIES.txt says 1448 requires 1444 |
 
 ## 2. CLAIMED on pushed refs, not in the tree (204 numbers)
 
@@ -1022,7 +1039,7 @@ The question 55 and 56 argued about, answered by measurement rather than by choo
 figures. Measured on 2026-12-23 against origin/master `92b077b43` (tree top 1419, production high-water of that day); the counts at or below the mark are unchanged by 1419 landing above it.
 
 **THE POPULATION, STATED, because v242 stated it twice and called both of them 542.** At that head
-`supabase/migrations` holds **561** `.sql` files. **554** of them carry a number at or below 1422 across **553**
+`supabase/migrations` holds **562** `.sql` files. **554** of them carry a number at or below 1422 across **553**
 distinct numbers - the extra file is 424, which has two, `424a_hardening_acl_and_helpers.sql` and
 `424b_prod_backports.sql`. Excluding `000_baseline.sql`, which carries number 000 and is the baseline rather than a
 migration, that is **553 files over 552 distinct numbers**, and that is the population every count below uses.

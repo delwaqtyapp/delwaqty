@@ -393,15 +393,26 @@ def check_noop_proof_step(path, out=sys.stdout):
 
     Measured limits, so a reader knows which red they have. Against this function, on a step
     whose run block has the shape above:
-      * a prover on its own line inside a branch that never runs is accepted - `if false;
-        then` on one line, the prover on the next, `fi` after, then the capture and the exit.
-        The block is read line by line and control flow is not modelled.
-      * a prover that shares a line with a shell keyword or a wrapper is refused, because the
-        first word is then the keyword and not the interpreter: `if [ -n "$X" ]; then python3
-        tool/check_db_changes.py --prove-no-sql; fi`, `( python3 ... )`, `command python3 ...`.
+      * a prover on its own line inside a branch that never runs is accepted when the capture is
+        inside that branch too: `if false; then` on one line, the prover and `rc=$?` on the next
+        two, `fi` after, then `exit "$rc"`. Control flow is not modelled, so the condition is
+        never read. Put the capture after the `fi` instead and it is refused for the capture
+        reason, because the command after the prover is then `fi` and not the capture.
+      * a prover that shares a line with a shell keyword or a wrapper is refused, and the message
+        names the token it stopped on rather than a bare `if`: `if [ -n "$X" ]; then python3
+        tool/check_db_changes.py --prove-no-sql; fi` is refused as an argument to `then`,
+        `( python3 ... )` as an argument to `(`, `command python3 ...` as an argument to
+        `command`. Reading that red, look for the word the message quotes.
       * a prover inside a subshell written across lines is refused as well, for a different
         reason: the capture has to be the very next command, and the subshell's closing paren
         is not it.
+      Those refusals are the wrong answer to a legitimate invocation, and that is the intended
+      trade rather than a defect in the step. The block is read one command at a time and a
+      wrapper is not modelled, so the guard refuses a shape it cannot follow instead of passing
+      one it cannot see through. Two of the three - the one-line `if ...; then ...; fi` and the
+      one-line `( ... )` - are shapes nobody writes in a workflow step. On hitting one of these
+      reds: read the token the message quotes, put the prover on its own line, and keep the
+      capture directly under it.
 
     What this does not check: the prover's own logic, which is check_db_changes.py's cases,
     and the rest of the job - the block is read on its own, so a state an earlier step leaves

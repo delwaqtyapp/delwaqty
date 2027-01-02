@@ -410,6 +410,19 @@ namespace Delwaqty.Pos.Wpf
             }
         }
 
+        /// <summary>What cashier_lookup_merchant_by_phone answered: the account the shop will belong
+        /// to, or why the number did not resolve (migration 1448).</summary>
+        public sealed class OwnerLookupResult
+        {
+            /// <summary>The merchant's users.id, or null when the number resolved to nobody.</summary>
+            public string OwnerUserId;
+            /// <summary>Null on success, else the server's reason or the transport error.</summary>
+            public string Error;
+            /// <summary>True only when there is an owner to name. OWNER_NOT_PERMITTED is a refusal, and
+            /// the window reads it as "you are creating your own shop" rather than as a failure.</summary>
+            public bool Ok { get { return !string.IsNullOrEmpty(OwnerUserId); } }
+        }
+
         /// <summary>What cashier_create_shop answered: the shop id, or why not.</summary>
         public sealed class CreateShopResult
         {
@@ -433,8 +446,20 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public async Task<CreateShopResult> CreateShopAsync(string name, string type)
         {
+            return await CreateShopAsync(name, type, null).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// The same door with the merchant it is being created for (migration 1444's p_owner_user_id).
+        /// A null owner is what a merchant's own signup sends and keeps the shipped behaviour; the
+        /// platform owner must name one, and 1444 refuses him with OWNER_REQUIRED otherwise. The id comes
+        /// from <see cref="LookupMerchantByPhoneAsync"/> - the client never invents an owner.
+        /// </summary>
+        public async Task<CreateShopResult> CreateShopAsync(string name, string type, string ownerUserId)
+        {
             var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
-                       ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") + "}";
+                       ",\"p_type\":" + JsonSerializer.Serialize(type ?? "") +
+                       ",\"p_owner_user_id\":" + JsonUuidOrNull(ownerUserId) + "}";
             return await CreateShopCallAsync("cashier_create_shop", body).ConfigureAwait(false);
         }
 
@@ -447,9 +472,77 @@ namespace Delwaqty.Pos.Wpf
         /// </summary>
         public async Task<CreateShopResult> CreateShopWithTypeRequestAsync(string name, string requestedType)
         {
+            return await CreateShopWithTypeRequestAsync(name, requestedType, null).ConfigureAwait(false);
+        }
+
+        /// <summary>Same owner rule on the type-request door: the shop is the merchant's, and the
+        /// activity request is recorded against it.</summary>
+        public async Task<CreateShopResult> CreateShopWithTypeRequestAsync(
+            string name, string requestedType, string ownerUserId)
+        {
             var body = "{\"p_name\":" + JsonSerializer.Serialize(name ?? "") +
-                       ",\"p_requested_type\":" + JsonSerializer.Serialize(requestedType ?? "") + "}";
+                       ",\"p_requested_type\":" + JsonSerializer.Serialize(requestedType ?? "") +
+                       ",\"p_owner_user_id\":" + JsonUuidOrNull(ownerUserId) + "}";
             return await CreateShopCallAsync("cashier_create_shop_with_type_request", body).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// A merchant's phone to the account a shop created for him belongs to (migration 1448). The
+        /// server normalizes the number and matches only verified ones, so the client sends what the
+        /// operator typed: a second normalizer here would be a second rule, and the day the two disagree
+        /// is the day a merchant's shop is created for somebody else.
+        /// </summary>
+        public async Task<OwnerLookupResult> LookupMerchantByPhoneAsync(string phone)
+        {
+            if (!SignedIn) return new OwnerLookupResult { Error = "NOT_SIGNED_IN" };
+            var body = "{\"p_phone\":" + JsonSerializer.Serialize(phone ?? "") + "}";
+            string json;
+            try
+            {
+                json = await Rpc.RpcAsync("cashier_lookup_merchant_by_phone", body).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return new OwnerLookupResult { Error = ex.Message };
+            }
+            try
+            {
+                using (var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(json) ? "null" : json))
+                {
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        JsonElement okEl, idEl, reasonEl;
+                        if (doc.RootElement.TryGetProperty("ok", out okEl) && okEl.ValueKind == JsonValueKind.True)
+                        {
+                            var id = doc.RootElement.TryGetProperty("owner_user_id", out idEl)
+                                     && idEl.ValueKind == JsonValueKind.String
+                                ? idEl.GetString()
+                                : null;
+                            return new OwnerLookupResult { OwnerUserId = id };
+                        }
+                        if (doc.RootElement.TryGetProperty("reason", out reasonEl)
+                            && reasonEl.ValueKind == JsonValueKind.String)
+                        {
+                            return new OwnerLookupResult { Error = reasonEl.GetString() };
+                        }
+                    }
+                    return new OwnerLookupResult { Error = "UNEXPECTED_ANSWER" };
+                }
+            }
+            catch (JsonException ex)
+            {
+                return new OwnerLookupResult { Error = "parse: " + ex.Message };
+            }
+        }
+
+        /// <summary>
+        /// The owner as JSON. The door takes a uuid, and an empty string is not one: PostgREST would
+        /// refuse the whole call as a malformed argument. "Nobody named" is JSON null, which is the
+        /// value 1444 reads as "this is the caller's own shop".
+        /// </summary>
+        private static string JsonUuidOrNull(string id)
+        {
+            return string.IsNullOrWhiteSpace(id) ? "null" : JsonSerializer.Serialize(id);
         }
 
         private async Task<CreateShopResult> CreateShopCallAsync(string rpc, string body)

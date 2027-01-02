@@ -38,6 +38,12 @@ DECLARE
   o   uuid := gen_random_uuid();
   o2  uuid := gen_random_uuid();
   oA  uuid := gen_random_uuid();
+  o3  uuid := gen_random_uuid();
+  m3  uuid := gen_random_uuid();   -- no coordinates AND an owner with no stored region
+  mo4 uuid := gen_random_uuid();   -- that owner
+  p_null uuid := gen_random_uuid();
+  adD uuid := gen_random_uuid();   -- country admin, grant not scoped to any region
+  n integer;
   p_waive uuid := gen_random_uuid();
   p_settle uuid := gen_random_uuid();
   p_outside uuid := gen_random_uuid();
@@ -61,7 +67,7 @@ BEGIN
 
   INSERT INTO auth.users(id, email)
     SELECT x, x::text || '@example.invalid'
-      FROM unnest(ARRAY[mo, mo2, mo3, ow, adA, adB, adC, cu, du]) x;
+      FROM unnest(ARRAY[mo, mo2, mo3, mo4, ow, adA, adB, adC, adD, cu, du]) x;
   INSERT INTO public.users(id, email, role, full_name, phone, region_id)
     VALUES (mo,  mo::text  || '@example.invalid', 'merchant', '1449 shop owner',    '+201094900001', rgA),
            (mo2, mo2::text || '@example.invalid', 'merchant', '1449 pinless owner', '+201094900002', rgA),
@@ -70,14 +76,17 @@ BEGIN
            (adA, adA::text || '@example.invalid', 'admin',    '1449 admin A',       '+201094900005', rgA),
            (adB, adB::text || '@example.invalid', 'admin',    '1449 admin B',       '+201094900006', rgB),
            (adC, adC::text || '@example.invalid', 'admin',    '1449 country admin', '+201094900007', NULL),
+           (mo4, mo4::text || '@example.invalid', 'merchant', '1449 pinless, regionless owner', '+201094900010', NULL),
+           (adD, adD::text || '@example.invalid', 'admin',    '1449 country admin unscoped', '+201094900011', NULL),
            (cu,  cu::text  || '@example.invalid', 'customer', '1449 customer',      '+201094900008', NULL),
            (du,  du::text  || '@example.invalid', 'driver',   '1449 captain',       '+201094900009', rgB)
     ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, full_name = EXCLUDED.full_name,
                                  region_id = EXCLUDED.region_id;
   INSERT INTO public.admin_management(admin_id, supervisor_id, is_active)
-    VALUES (adA, ow, true), (adB, ow, true), (adC, ow, true);
+    VALUES (adA, ow, true), (adB, ow, true), (adC, ow, true), (adD, ow, true);
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope)
-    VALUES (adA, rgA, 'self'), (adB, rgB, 'self'), (adC, rg_root, 'descendants');
+    VALUES (adA, rgA, 'self'), (adB, rgB, 'self'), (adC, rg_root, 'descendants'),
+           (adD, rg_root, 'descendants');
   -- adA holds the code in A, adB in B, adC in B only while being a country admin. adC's row is what makes the
   -- settlement-request case discriminate: he passes the door's country-admin check either way, and only the
   -- shop's region decides whether his grant covers it.
@@ -86,7 +95,8 @@ BEGIN
            (adA, 'ESCALATION_RESOLVE', ow, rgA),
            (adB, 'FINANCIAL_SETTLEMENT_APPROVE', ow, rgB),
            (adB, 'ESCALATION_RESOLVE', ow, rgB),
-           (adC, 'FINANCIAL_SETTLEMENT_APPROVE', ow, rgB);
+           (adC, 'FINANCIAL_SETTLEMENT_APPROVE', ow, rgB),
+           (adD, 'FINANCIAL_SETTLEMENT_APPROVE', ow, NULL);
 
   -- THE FIXTURE: m sits at (-40, 50), inside rgB's box, and its owner is stored in rgA.
   INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
@@ -250,7 +260,54 @@ BEGIN
   PERFORM set_config('role', 'authenticated', true);
   v := public.admin_settle_customer_refund_from_merchant_insurance(o, 10, 'shop in B, grant in B');
   PERFORM set_config('role', 'none', true);
-  ASSERT v IS NOT NULL,
-    '1449: the refund door must let a grant in the shop''s region past the gate - it raised instead';
+  ASSERT coalesce(v->>'code', '') <> 'FORBIDDEN',
+    format('1449: the refund door must let a grant in the shop''s region past the gate, it answered %s',
+           coalesce(v->>'code', 'null'));
+  -- ── 9. a shop with no coordinates, AT A DOOR: the NULL shortcut is gone ────────────────────────────────────
+  -- m3 has no coordinates AND an owner with no stored region - the second half is the one that matters, and it is
+  -- the shape of one live shop today (the 09:00 read on 2026-01-02: 6 of 7 merchants carry coordinates, and the one
+  -- that does not is the platform owner's). Under the old helper its region was NULL, has_permission(perm, NULL) at
+  -- 651:77 skipped the
+  -- geographic gate and matched any grant row, so adC - a country admin whose grant is scoped to rgB alone - could
+  -- act on a shop nobody can place. Under 1449 the shop resolves the root, adC's rgB grant does not cover it, and
+  -- he is refused.
+  --
+  -- A PURE governorate admin is not the discriminating actor here: _admin_write_scope(NULL) at 356:78-80 already
+  -- refused him under the old helper and the root keeps refusing him. The actor whose answer changes is the
+  -- country-level one holding a grant for one governorate, and that is the NULL shortcut this section pins.
+  INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
+                               latitude, longitude)
+    VALUES (m3, mo4, '1449 shop with no pin and no owner region', 'active', true, 20, 20, NULL, NULL);
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status,
+                            payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (o3, cu, m3, '1449 shop with no pin and no owner region', dr, 'delivered', 'pending', 'cash', 100, 20, 120);
+  INSERT INTO public.merchant_penalties(id, merchant_id, order_id, driver_id, kind, amount,
+                                        captain_share, platform_share, reason, state, executed_at)
+    VALUES (p_null, m3, o3, dr, 'cancel_after_captain_arrival', 20, 15, 5, '1449 null fixture', 'outstanding', now());
+
+  PERFORM set_config('request.jwt.claim.sub', adC::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_waive_merchant_penalty(p_null, 'coordinate-less shop, grant scoped elsewhere');
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'code') = 'FORBIDDEN',
+    format('1449: a grant scoped to one governorate must not act on a shop with no coordinates, it answered %s', v::text);
+  ASSERT (SELECT state FROM public.merchant_penalties WHERE id = p_null) = 'outstanding',
+    '1449: the refused waiver on a coordinate-less shop must leave the penalty outstanding';
+
+  -- the country rule must not refuse everybody: a grant that is not scoped to any region still governs the root
+  PERFORM set_config('request.jwt.claim.sub', adD::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_waive_merchant_penalty(p_null, 'coordinate-less shop, country grant');
+  PERFORM set_config('role', 'none', true);
+  ASSERT (v->>'ok') = 'true',
+    format('1449: a country-level grant must still act on a shop with no coordinates, it answered %s', v::text);
+
+  -- and the read predicate that used to deny every such shop: the same admin must now see the row in the list
+  PERFORM set_config('request.jwt.claim.sub', adD::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  SELECT count(*) INTO n FROM public.admin_list_merchant_penalties('waived', 50) WHERE id = p_null;
+  PERFORM set_config('role', 'none', true);
+  ASSERT n = 1,
+    format('1449: the penalty list must show a coordinate-less shop''s row to a country-level admin, found %s', n);
 END $t$;
 ROLLBACK;

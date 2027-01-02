@@ -54,7 +54,7 @@
 --                                a name that says so, instead of borrowing the shop's.
 --   _merchant_region_id(uuid)    UNCHANGED, and now carries a COMMENT saying what it is: the raw geospatial
 --                                lookup, which answers NULL for a shop with no coordinates and is therefore not
---                                safe as an authority gate on its own. Its 185 call sites are untouched.
+--                                safe as an authority gate on its own. Its call sites are untouched.
 --
 -- No call site in the 21 asks about the owner. Every one of them asks about the shop's money, its penalties, its
 -- insurance, its disputes or its commission account, so none is left behind with a comment explaining that it
@@ -62,25 +62,76 @@
 --
 -- THE NULL DECISION, STATED RATHER THAN INHERITED.
 --
--- A shop with no coordinates resolves no region. 749:335-338 records that production has no region on any merchant
--- or captain and that users.region_id is written by nothing in the repo, so today the owner-based helper answers
--- NULL for every shop, and every one of these doors then turns that NULL into COUNTRY-LEVEL through
--- _ops_scope_region(NULL) - the root region, which only the owner and country-level admins cover.
+-- A shop with no coordinates resolves no region, and a shop whose OWNER has no stored region resolves none either.
+-- WHAT PRODUCTION ACTUALLY HOLDS, measured rather than assumed: the 09:00 read on 2026-01-02 (reported 09:14)
+-- found 7 merchants, all active and open, 6 with coordinates and 1 without - the merchant named "owner", owned by
+-- the users row whose role is owner. The premise 749:335-338 was written on ("no region on any merchant or
+-- captain") is therefore no longer the shape of production, and this header does not repeat it: the consequences
+-- below land on ONE live shop today, and that shop is the platform owner's own.
+-- The caveat that belongs with the number, because the number is one read: the run log recorded the result line and
+-- not the SQL behind it, so the predicate is not preserved and is being re-measured with null latitude/longitude,
+-- null-or-empty, total, live-and-open, and any geometry column. "1 of 7" is what was measured today; it is not a
+-- standing fact about production, and this file does not freeze a single read into a premise.
+-- (Nothing in the repo writes users.region_id for a MERCHANT account: the admin appointment path does write it, at
+-- 000_baseline.sql:3884 and 1414:448, and no merchant path does.)
 --
--- This migration keeps the country-level answer and does not refuse, deliberately:
---   * refusing would switch settlement, penalties, insurance withdrawal and cash disputes off for every live
---     shop, because every live shop has no coordinates. 749 already refused that trade for the same reason.
---   * the country-level answer is not the owner's region. It is narrower than "any admin anywhere": the root
---     region is covered only by the owner and by admins assigned to a root region with descendants scope, which
---     is the tree's existing meaning of "unknown region is country-level business" (361's _ops_scope_region).
---   * it changes nothing today and everything on the day a shop gets coordinates: the same call, the same door,
---     and the region it resolves becomes the shop's. That is the property this change is for.
--- The fallback is in _shop_region_id's own body, in one place, with the reason beside it - not left implicit in
--- eight resolvers and twelve doors where the next reader would have to reconstruct it.
+-- So a shop with no pin resolves NULL today and the country root after this file. That is a change on live shops,
+-- today, and it runs in two directions at once, because the two things a call site does with the answer treat a
+-- NULL differently:
+--
+--   * has_permission(perm, region) at 651:77 SKIPS the geographic gate when the region is NULL
+--     ("IF p_region_id IS NOT NULL AND NOT _region_in_scope(...)") and then matches any grant row. A NULL is
+--     therefore PERMISSIVE: an admin holding the permission anywhere could act on a shop nobody can place. After
+--     this file the same call is made with the root region, which only a grant covering the root satisfies - a
+--     country-level or unscoped grant still acts, and a grant scoped to one governorate no longer does.
+--   * _region_in_scope(uid, region) at 358:29-31 returns FALSE for a NULL region, so the read predicates that use
+--     it - the penalty list at 1404:561, the cash-settlement queue at 1174:513, the penalty list at 1339:344 and
+--     the one at 1384:846 - DENY today for every shop with no pin. After this file they are called with the root
+--     region, and an admin covering the root sees those rows.
+--   * The doors in this change also require _admin_write_scope(region), which at 356:78-80 answers false for a NULL
+--     region to everyone but the owner and a country admin. So those doors already refused a governorate admin
+--     under NULL, and under the root they keep refusing him while admitting the country-level grant.
+--
+-- WHICH SHAPE EACH CONSEQUENCE BELONGS TO, because they are not the same change:
+--
+--   * THE SEVEN _749_* RESOLVERS already end in RETURN public._ops_scope_region(v), so for the doors that gate
+--     through them a NULL was ALREADY the root and this file changes nothing. Nothing switches on there.
+--   * THE TWELVE-PLUS DIRECT CALL SITES - 1174:387, 1174:513, 1324:91, 1339:207, 1339:344, 1384:672, 1384:846,
+--     1404:385, 1404:485, 1404:561, 749:2542, 749:2817, 749:2713, 1227:282 - pass the answer straight into
+--     has_permission, _admin_write_scope or _region_in_scope. These are the ones that change, and they change today.
+--
+-- In plain words: today an unknown shop is "any grant anywhere" to a door that gates on has_permission, and
+-- "nobody" to a read that gates on _region_in_scope; after this file it is the country root to both.
+--
+--   * NARROWED: an admin whose grant is scoped to one governorate loses the authority he had on such a shop through
+--     the NULL shortcut in has_permission. That was the defect: he could waive a penalty, settle a cash queue,
+--     resolve a dispute or decide a settlement request on a shop nobody can place.
+--   * WIDENED, and this is a disclosure change that must be read as one: the four read predicates that call
+--     _region_in_scope - the cash settlement queue at 1174:513, the penalty lists at 1339:344, 1384:846 and
+--     1404:561 - returned false for EVERYONE but the owner when the region was NULL, so today only the owner sees a
+--     row of those lists for a coordinate-less shop. After this file every country-level admin sees them. That is
+--     the right answer - a country admin should see every shop in his country, and today he cannot see one whose
+--     pin is missing - but it is a widening in money operations on live shops and it is stated here rather than
+--     left to be discovered.
+-- The direction is right: if we cannot say where a shop is, only a country-level admin should govern its money. The
+-- change that removes the case altogether is the one that gives every shop a pin.
+--
+-- ONE LIMIT IN THE FALLBACK, named because the header says "country" and the code says "oldest": _ops_scope_region
+-- (361) picks ORDER BY created_at LIMIT 1 over the regions whose parent is NULL, so it answers the FIRST root, not
+-- "the root of the shop's country". With one root - Egypt, today - those are the same thing. With two roots in one
+-- database a coordinate-less shop in the second country would resolve the first country's root, and its own country
+-- admins would be refused. Nothing breaks now; the divergence arrives with the second country, and it belongs to
+-- _ops_scope_region rather than to this file.
+--
+-- It does NOT refuse, and that is deliberate. A refusal would switch settlement, penalties, insurance withdrawal and
+-- cash disputes off for every live shop at once, which is the trade 749 already refused for the same reason. The
+-- country root is this tree's existing meaning for an unknown region (361's _ops_scope_region), and the fallback
+-- lives in one place - _shop_region_id's body, with the reason beside it - rather than in eight resolvers and
+-- twelve doors where the next reader would have to reconstruct it.
 --
 -- WHAT THIS MIGRATION DOES NOT DO.
 --   * It does not touch any door, resolver or splice. No body is re-issued, so no spliced body can be lost.
---   * It does not change _merchant_region_id, and therefore changes nothing for its 185 call sites.
+--   * It does not change _merchant_region_id, and therefore changes nothing for the functions that call it.
 --   * It does not backfill merchants.latitude/longitude. A shop without coordinates stays country-level until
 --     someone records where it is; inventing a point from the owner's address is the defect this file removes.
 --   * It does not change has_permission, _admin_write_scope, _ops_scope_region or the root region.
@@ -148,8 +199,9 @@ BEGIN
 
   -- 1449: NO COORDINATES, OR A POINT OUTSIDE EVERY BOUNDARY. Deliberately COUNTRY-LEVEL, not a refusal and not
   -- the owner's stored region.
-  --   * A refusal would switch every money door off for every live shop: production has no coordinates on any
-  --     merchant (749:335-338), so the refusal would fire for all of them on the day this lands.
+  --   * A refusal would switch every money door off for every shop with no pin, at once: one live shop today (the
+  --     09:00 read found 6 of 7 merchants with coordinates) and every shop that goes live without one tomorrow,
+  --     which is what the row requiring an address and a pin exists to stop.
   --   * The owner's region would answer "where the owner lives" again, which is the defect this file removes.
   --   * The root region is what this tree already calls an unknown region (361's _ops_scope_region), and it is
   --     covered only by the owner and by admins assigned to a root region with descendants scope - narrower than

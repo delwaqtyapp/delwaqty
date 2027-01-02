@@ -186,11 +186,12 @@ jobs:
           hw=$("$PSQL" -X -q -At -v ON_ERROR_STOP=1 -c \
             "select coalesce(max((regexp_match(version, '^([0-9]+)'))[1]::bigint), 0) from supabase_migrations.schema_migrations where version ~ '^[0-9]'")
           echo "registry high-water on this target: $hw"
-          failed=0; ran=0; pending=0
+          failed=0; ran=0; pending=0; pending_list=""
           while read -r number name; do
             [ -n "${name:-}" ] || continue
             if [ "$number" -gt "$hw" ]; then
               pending=$((pending+1))
+              pending_list+="$number"$'\t'"$name"$'\n'
               echo "  pending: $name is declared by $number, above the registry high-water $hw. Not run, and not a failure."
               continue
             fi
@@ -207,10 +208,43 @@ jobs:
               printf '%s\n' "$out" | head -20
             fi
           done <<< "$entries"
+          # A RUN WITH NOTHING DUE IS NOT A PASS. Between a merge and a deploy the tree is ahead of
+          # production, so a declaration above the high-water is pending rather than failing - that
+          # part is legitimate and it stays green. What must not happen is a green that reads as
+          # coverage: the summary's first line has to say that nothing was asserted, and each pending
+          # declaration is named in a warning, with its number in the annotation's title so a reader
+          # of the annotations gets it without parsing prose. A daily red here would be noise nobody
+          # reads; a silent green is the defect this job exists to close.
+          #
+          # THE SUCCESS SENTENCE IS PRINTED AFTER THE FAILURE EXIT, NOT BEFORE IT. "all N held" is a
+          # claim about a run that had no failures, so a run where an assert raised must not reach it.
+          # It is printed under an `if` rather than as `[ ... ] && echo`, because this step runs
+          # `set -uo pipefail` without -e: a false test as the last command returns 1 and reds a step
+          # that should have passed.
+          if [ "$ran" -eq 0 ]; then
+            {
+              echo "## production invariants: THIS RUN PROVED NOTHING - 0 asserts were due ($pending pending installation)"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS=$'\t' read -r pnum pname; do
+              [ -n "$pname" ] || continue
+              echo "::warning file=$LIST,title=$pnum pending installation::$pname (declared by $pnum). Registry high-water $hw, so this run proved nothing about production."
+            done <<< "$pending_list"
+            echo "NOTHING ASSERTED: 0 asserts were due ($pending pending installation). This run proves nothing about production, and it is not a failure."
+          else
+            {
+              echo "## production invariants: $ran asserted, $failed failed, $pending pending installation"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            while IFS=$'\t' read -r pnum pname; do
+              [ -n "$pname" ] || continue
+              echo "::warning file=$LIST,title=$pnum pending installation::$pname (declared by $pnum). Registry high-water $hw."
+            done <<< "$pending_list"
+          fi
           {
-            echo "## production invariants: $ran asserted, $failed failed, $pending pending installation"
-            echo
             echo "Read-only session (\`default_transaction_read_only=on\`), TLS verified against \`tool/certs/supabase-root-2021.crt\`, registry high-water \`$hw\`; the list is \`$LIST\`."
           } >> "$GITHUB_STEP_SUMMARY"
           [ "$failed" -eq 0 ] || exit 1
-          echo "all $ran invariant assert(s) held on production ($pending pending installation)"
+          if [ "$ran" -gt 0 ]; then
+            echo "all $ran invariant assert(s) held on production ($pending pending installation)"
+          fi

@@ -1,5 +1,17 @@
 # MIGRATION NUMBERS - the reserved list, from 1002 up
 
+Version v275. Cut 2027-01-02 10:36 EET by the keeper. 1449 is RESERVED in section 2 for `db/1449-shop-region-authority`,
+before that branch exists and before anything is pushed carrying the number. This is the direction section 2 is for, and
+1448 is why it is being done first: a branch that pushes a number master has no row for reddens `check_ledger` at master
+and at every pull request head whose tree does not carry it, because the step sits in Analyze & Format, a required
+context, and exits with the checker's rc. A section 2 row written before the push closes that window instead of opening
+it. When the branch is pushed, the row is already true; when it merges, the row moves to section 1 and both counts move
+with it.
+**What this cut does not claim.** It does not claim the file exists: no ref carries `1449_shop_region_authority.sql` at
+this cut, and the row says so by naming the branch that will. It retires nothing, renumbers nothing, and changes no file
+in the tree but this one.
+**The split is 129 numbers in the tree and 205 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+restated by hand.
 Version v274. Cut 2027-01-02 08:37 EET by the keeper. 1448 arrives in SECTION 1, in the same commit as the
 migration, because this branch's tree carries `1448_cashier_shop_owner_lookup_by_phone.sql`. The shape is deliberate
 and it is not the shape v272 used for 1444. That section is derived from the tree's distinct
@@ -14,7 +26,7 @@ has no row for it` - and master's push CI is red for as long as that is true. Th
 v272 was cut to close, and it is stated here rather than discovered on the next push. The row itself moves nothing
 else: no number is retired, none is renumbered, and no other file in the tree changes. One file count moves with it:
 section 10's .sql total gains the migration, 561 to 562.
-**The split is 129 numbers in the tree and 204 only on refs**, derived by `tool/check_ledger.py` at this cut and not
+**The split is 129 numbers in the tree and 205 only on refs**, derived by `tool/check_ledger.py` at this cut and not
 restated by hand.
 Version v273. Cut 2026-12-31 19:36 EET by the keeper. 1444 moves from section 2 to section 1 because this branch's
 tree carries `1444_cashier_shop_owner_parameter.sql`. v272 below reserved it while the branch was open and said so; that
@@ -325,16 +337,16 @@ The production half - the high-water of 1422 over 731 rows - is a read, not a de
 quoted: **2026-12-26, 09:15 EET**, read-only on `bttnlkmwhorjamzemwda`. The 2026-12-22 09:53 EET session of the same
 project is the earlier read, the one whose figure this line carried until today.
 
-The consequence belongs on this line rather than in a footnote. **195 of the 204 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
+The consequence belongs on this line rather than in a footnote. **195 of the 205 pushed-ref claims in the table, at this cut's head and re-derived by the collision checker
 below are numbers at or below 1422**, and `tool/apply_migration.py` refuses a file at or below the registry
 high-water (its header, and the guard that raises "refused: version % is at or below the registry high-water").
 A branch holding one of those numbers cannot apply to production as numbered: it renumbers above 1422 or it
-never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
+never runs there. 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435, 1438 and 1449 sit above the mark today as claims, 1423, 1425, 1432 and 1433 have landed, and 1409 is claimed by nobody.
 
 ## Parity, second half
 
-**204** numbers at or above 1002 exist only on pushed refs and never in the tree. **9** of them are above
-production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435 and 1438 - and the remaining **195** are at or below it, which is the consequence
+**205** numbers at or above 1002 exist only on pushed refs and never in the tree. **10** of them are above
+production's high-water of 1422 - 1424, 1426, 1427, 1428, 1429, 1430, 1431, 1435, 1438 and 1449 - and the remaining **195** are at or below it, which is the consequence
 stated under THE LINE. v238 printed 41 as the count at or above 1291; 1291 is no longer the anchor, and that
 figure is kept here only as history.
 Pushed branches are the closest thing to PR heads a clone can see. A PR whose branch was deleted, or never
@@ -481,7 +493,7 @@ them.
 | 1444 | 1444_cashier_shop_owner_parameter.sql | IN THE TREE, NOT APPLIED - lands with #2335 |
 | 1448 | 1448_cashier_shop_owner_lookup_by_phone.sql | IN THE TREE, NOT APPLIED - lands with #2359; DEPENDENCIES.txt says 1448 requires 1444 |
 
-## 2. CLAIMED on pushed refs, not in the tree (204 numbers)
+## 2. CLAIMED on pushed refs, not in the tree (205 numbers)
 
 **This section's count is derived too, and it is the one that went wrong for weeks.** No number here may appear in
 the tree: `git ls-tree -r --name-only HEAD supabase/migrations/ | sed 's#.*/##' | grep -oE '^[0-9]+' | sort -u`
@@ -697,6 +709,7 @@ The resolution column is section 5's outcome. "claim stands" means no other ref 
 | 1435 | 1435_amount_scale_refusal_and_typmod.sql | fix/1435-amount-scale | claim stands |
 | 1438 | 1438_create_order_invalid_delivery_location.sql | fix/1438-invalid-delivery-location | claim stands |
 | 1424 | 1424_authority_reads_verified_region.sql | db/1424-authority-reads-verified-region<br>db/1424-authority-reads-verified-region-v2 | claim stands - one number, one file: -v2 is the re-cut of the first pass, whose PR (#2201) is closed, and both are held for v4. Nothing merged. | MEASURED 2026-12-26: production carries admin_lookup_wallet_holder(uuid) at md5 4f841dc9eb6b5dfef28ccb3d887c8ac5 length 1446 and wallet_adjust(uuid,numeric,text) at md5 3596fb8d38a5e95687653e82297fa67c length 2479 - exactly the md5s the v4 pins held - so those pins were production's bodies and the tree cannot reproduce them. That is why the target list is 21 and not 23.
+| 1449 | 1449_shop_region_authority.sql | db/1449-shop-region-authority | claim stands - reserved before the branch exists, v275 |
 
 ## 3. ALLOCATED, no file on any ref (1)
 

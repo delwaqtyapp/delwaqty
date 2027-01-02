@@ -99,12 +99,12 @@ jobs:
         # fixture that is not listed costs a slow sweep on the next push, which is the cheap failure.
         id: scope
         if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "$BASE_SHA"
-          changed=$(git diff --name-only "$BASE_SHA" HEAD)
+          # The pull request's own changes, from tool/pr_diff.sh - the merge commit against its
+          # first parent. A recorded base.sha would include everything merged since the PR's base
+          # moved, which over-triggers this scope and pays the sweep for other people's files.
+          changed=$(bash tool/pr_diff.sh --name-only)
           printf '%s\n' "$changed"
           if printf '%s\n' "$changed" | grep -qE '^(tool/merge_gate\.sh|tool/lanes\.txt|tool/gate_dispatch_guard\.sh|tool/merge_gate_conclusion_test\.py|tool/merge_pr\.sh|tool/merge_pr_test\.py|tool/check_required_contexts\.py|tool/required_contexts_baseline\.txt|tool/mutant_red_baseline\.txt|\.github/workflows/merge-gate-tests\.yml|\.github/workflows/merge-gate\.yml)$'; then
             echo "gate_changed=true" >> "$GITHUB_OUTPUT"

@@ -1175,16 +1175,15 @@ jobs:
         # is nothing here" - a claim that can go red - rather than "did nothing", which
         # is indistinguishable from "ran and passed" to anything reading a conclusion.
         if: ${{ needs.changes.outputs.db == 'false' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          # The pull request's base commit, fetched by sha: the head is GitHub's merge
-          # commit for this PR, so its first parent is that base and the diff needs no
-          # merge base and cannot drift when the base branch moves under us.
-          git fetch --depth=1 --no-tags origin "$BASE_SHA"
-          git diff --name-only --no-renames FETCH_HEAD HEAD > "$RUNNER_TEMP/changed-files.txt"
-          git diff FETCH_HEAD HEAD > "$RUNNER_TEMP/pr.diff"
+          # The pull request's OWN changes, measured by tool/pr_diff.sh from the first parent of
+          # GitHub's merge commit for this PR. The recorded base.sha is deliberately not used: it
+          # is the base as it stood when the event was created, and once the base branch moves,
+          # base.sha..head is this PR's changes PLUS everything merged since - which is how #2344,
+          # seven Dart test files, was refused for another PR's tool/check_ledger.py.
+          bash tool/pr_diff.sh --name-only > "$RUNNER_TEMP/changed-files.txt"
+          bash tool/pr_diff.sh --diff > "$RUNNER_TEMP/pr.diff"
           python3 tool/check_db_changes.py --self-test
           # The proof, with its status carried to this step's exit status rather than left to
           # whichever command happens to run last. errexit is off for exactly this command so

@@ -265,6 +265,12 @@ DECLARE
   v jsonb;
 BEGIN
   INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-1174-RG', 'governorate', 'منطقة تجريبية');
+  -- 1449: a shop's region is resolved from the shop's own coordinates now, not its owner's stored region, so the
+  -- fixture region needs a boundary and the shop needs to stand inside it. The box is in empty ocean
+  -- rather than over Egypt so no boundary from the real geo data can win the tie (1383's idiom).
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+    VALUES (rg, 2, ST_Multi(ST_MakeEnvelope(39.999, -30.001, 40.001, -29.999, 4326)),
+            'zz1449', 'zz1449-1174');
   INSERT INTO auth.users(id,email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[cu, mo, du, ow, ad, ad2]) z;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     VALUES (cu,  cu::text  || '@example.invalid', 'customer', 'C3',  '+2010603' || lpad((random()*99999)::int::text,5,'0'), NULL),
@@ -287,7 +293,7 @@ BEGIN
            (ad, 'ESCALATION_RESOLVE', ow, rg);
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop 1174c', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1174c', 'active', 20, -30.0, 40.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES (d, du, 'Fixture Captain 3', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,

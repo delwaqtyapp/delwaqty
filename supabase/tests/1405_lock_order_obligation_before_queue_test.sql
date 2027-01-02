@@ -120,6 +120,11 @@ DECLARE
   q public.cash_settlement_queue%ROWTYPE;
 BEGIN
   INSERT INTO public.regions(id, code, type, name_ar) VALUES (rg, 'TEST-1405-RG', 'governorate', 'TEST REGION');
+  -- 1449: the shop's authority region is its own point now, not its owner's stored region, so the fixture
+  -- region needs a boundary and the shop must stand inside it. Empty ocean, so no real boundary can win the
+  -- tie and the fixture cannot pass by accident of geography.
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+    VALUES (rg, 2, ST_Multi(ST_MakeEnvelope(51.999, -42.001, 52.001, -41.999, 4326)), 'zz1449', 'zz1449-1405');
   INSERT INTO auth.users(id,email) SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[cu, mo, du, ow, ad, ad2]) z;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
     VALUES (cu, cu::text || '@example.invalid', 'customer', 'C05', '+2010605' || lpad((random()*99999)::int::text,5,'0'), NULL),
@@ -145,7 +150,7 @@ BEGIN
   PERFORM set_config('role', 'postgres', true);
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
-    VALUES (m, mo, 'Fixture Shop 1405', 'active', 20, 30.0, 31.0);
+    VALUES (m, mo, 'Fixture Shop 1405', 'active', 20, -42.0, 52.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES (d, du, 'Fixture Captain 1405', 'online', true, true, true);
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, delivery_fee, discount,
@@ -388,6 +393,12 @@ DO $fx$
 BEGIN
   INSERT INTO public.regions(id, code, type, name_ar)
     VALUES ('14050000-0000-4000-8000-000000000001', 'TEST-1405-RACE', 'governorate', 'TEST RACE REGION');
+  -- 1449: the shop's authority region is its own point now, not its owner's stored region, so the fixture
+  -- region needs a boundary and the shop must stand inside it. Empty ocean, so no real boundary can win the
+  -- tie and the fixture cannot pass by accident of geography.
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+    VALUES ('14050000-0000-4000-8000-000000000001', 2,
+            ST_Multi(ST_MakeEnvelope(52.999, -43.001, 53.001, -42.999, 4326)), 'zz1449', 'zz1449-1405-race');
   INSERT INTO auth.users(id, email)
     SELECT z, z::text || '@example.invalid' FROM unnest(ARRAY[
       '14050000-0000-4000-8000-000000000002'::uuid,
@@ -413,7 +424,7 @@ BEGIN
             '14050000-0000-4000-8000-000000000002', '14050000-0000-4000-8000-000000000001');
   INSERT INTO public.merchants(id, owner_user_id, name, status, delivery_fee, latitude, longitude)
     VALUES ('14050000-0000-4000-8000-000000000006', '14050000-0000-4000-8000-000000000004',
-            'R1405 Shop', 'active', 20, 30.0, 31.0);
+            'R1405 Shop', 'active', 20, -43.0, 53.0);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active, accepts_deliveries)
     VALUES ('14050000-0000-4000-8000-000000000007', '14050000-0000-4000-8000-000000000005',
             'R1405 Captain', 'online', true, true, true);

@@ -333,6 +333,13 @@ BEGIN
   SELECT id INTO r_b FROM public.regions WHERE is_active AND id <> r_a ORDER BY id LIMIT 1;
   ASSERT r_a IS NOT NULL AND r_b IS NOT NULL,
     '1404: the scope case needs two active regions and this database has fewer';
+  -- 1449: the two regions this block picks are real ones, so the shops are given boundaries of their own
+  -- in empty ocean and stood inside them. Before 1449 the shops sat at (30, 31) and belonged to region A
+  -- only because shop A's OWNER was stored there; the shop's own point now decides, and it has to decide
+  -- the same thing the test means or the block proves nothing.
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+    VALUES (r_a, 2, ST_Multi(ST_MakeEnvelope(43.999, -34.001, 44.001, -33.999, 4326)), 'zz1449', 'zz1449-1404a'),
+           (r_b, 2, ST_Multi(ST_MakeEnvelope(44.999, -35.001, 45.001, -34.999, 4326)), 'zz1449', 'zz1449-1404b');
 
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
     FROM unnest(ARRAY[au2,mo_b]) x;
@@ -351,9 +358,10 @@ BEGIN
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
                                latitude, longitude)
-    VALUES (m_b, mo_b, '1404 region B shop', 'active', true, 20, 20, 30.00000000, 31.00000000),
-           (m_a, mo, '1404 region A shop', 'active', true, 20, 20, 30.00000000, 31.00000000);
-  -- The region of a shop is its owner's region; put shop A's owner in A.
+    VALUES (m_b, mo_b, '1404 region B shop', 'active', true, 20, 20, -35.00000000, 45.00000000),
+           (m_a, mo, '1404 region A shop', 'active', true, 20, 20, -34.00000000, 44.00000000);
+  -- 1449: the shop's region is the shop's own point, so shop A stands inside A's boundary and shop B
+  -- inside B's. The owner's stored region is no longer what an authority door reads.
   UPDATE public.users SET region_id = r_a WHERE id = mo;
   INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status,
                             payment_status, payment_method, subtotal, delivery_fee, total_amount)

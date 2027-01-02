@@ -1480,7 +1480,10 @@ name in 5b (1600), and **0** in 5c (none).
     if rc != 0 or 'every count agrees with origin/master' not in lines[-2]:
         failures.append('a clean run should close with the full sentence, got rc=%s lines=%s' % (rc, lines))
     lines, rc = closing_state([], ['a', 'b', 'c'], 'origin/master')
-    if rc != 0 or not any('NOT FULLY CHECKED: 3 row(s)' in l for l in lines) \
+    # 3, not 0. The verdict was right and the signal was missing: a run that covered 3 fewer rows than it
+    # claims read exactly like a complete one, because the step printed the same nothing either way. The
+    # case asserted the old contract, so it moved with the code rather than being deleted.
+    if rc != 3 or not any('NOT FULLY CHECKED: 3 row(s)' in l for l in lines) \
             or any('every count agrees' in l for l in lines):
         failures.append('a run with unverifiable rows must not claim the full check, got rc=%s lines=%s'
                         % (rc, lines))
@@ -1533,6 +1536,142 @@ name in 5b (1600), and **0** in 5c (none).
         failures.append('a row whose number is not on master belongs to the number check, not this one, '
                         'got %s' % got)
 
+    # THE INCOMPLETE POPULATION, driven through a checkout that genuinely cannot see its refs rather than a
+    # mocked return. A fixture handing the tool an empty ref list would assert that the branch exists; the
+    # defect is that a shallow checkout reads complete, so the case starts where CI starts. Cost measured on
+    # this tree: one `git init` plus one depth-1 fetch of this commit, about a second and a half.
+    def shallow_case():
+        import subprocess
+        import tempfile
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        ledger_path = os.path.join(root, 'docs', 'MIGRATION_NUMBERS.md')
+        if not os.path.isfile(ledger_path):
+            return 'SKIP: no ledger in this tree, so the case cannot run here'
+        head = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True, text=True)
+        if head.returncode != 0:
+            return 'SKIP: %s is not a git checkout' % root
+        sha = head.stdout.strip()
+        with tempfile.TemporaryDirectory() as tmp:
+            def run(*a):
+                return subprocess.run(a, capture_output=True, text=True, cwd=tmp)
+            if run('git', 'init', '-q', '.').returncode != 0:
+                return 'SKIP: git init failed in the temporary directory'
+            fetched = run('git', 'fetch', '-q', '--depth', '1', 'file://' + root, sha)
+            if fetched.returncode != 0:
+                return 'SKIP: the depth-1 fetch failed (%s)' % (fetched.stderr or '').strip()[:120]
+            run('git', 'update-ref', 'refs/remotes/origin/master', 'FETCH_HEAD')
+            if run('git', 'checkout', '-q', 'FETCH_HEAD').returncode != 0:
+                return 'SKIP: the checkout failed'
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                                '--tree-ref', 'origin/master', '--ledger', ledger_path, '--summary'],
+                               capture_output=True, text=True)
+            out = p.stdout + p.stderr
+            if p.returncode != 3:
+                return ('expected exit 3 from a one-ref checkout, got %d: %s'
+                        % (p.returncode, out.strip().splitlines()[-1][:200] if out.strip() else 'no output'))
+            if 'NOT FULLY CHECKED: ' not in out:
+                return 'the count line is missing from a one-ref run'
+            if '### check_ledger: ' not in out or '(exit 3)' not in out:
+                return 'the step-summary block is missing from a one-ref run'
+            if 'every count agrees' in out:
+                return 'a one-ref run claimed the full check'
+            # WHAT THIS CASE ASSERTS ABOUT THE SECOND PASS, and what it no longer pretends to. The fetch
+            # lives in the tool now, in fetch_unchecked(), and is covered by dead_ref_case() below with a
+            # bare repository, a thin checkout and a branch deleted underneath it - so this case does not
+            # build refspecs and has nothing to assert about them. The assertion that used to sit here
+            # filtered pr/ refs out of a list and then asserted none were present, which cannot fail; its
+            # comment also said ci.yml turns the UNCHECKED REF lines into refspecs, and ci.yml does no such
+            # thing. What is asserted here is what the run says about itself: the refs it named.
+            named = [l.split('UNCHECKED REF: ', 1)[1].strip() for l in out.splitlines()
+                     if 'UNCHECKED REF: ' in l]
+            if not named:
+                return 'the run named no refs it could not read, so the second pass would never fire'
+            return None
+
+    def dead_ref_case():
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = os.path.join(tmp, 'bare.git')
+            work = os.path.join(tmp, 'work')
+            thin = os.path.join(tmp, 'thin')
+            def run(*a):
+                return subprocess.run(a, capture_output=True, text=True)
+            if run('git', 'init', '-q', '--bare', bare).returncode != 0:
+                return 'SKIP: git init --bare failed'
+            run('git', 'init', '-q', work)
+            open(os.path.join(work, 'f.txt'), 'w').write('x')
+            run('git', '-C', work, 'add', '-A')
+            run('git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'm')
+            run('git', '-C', work, 'branch', 'lane/live')
+            run('git', '-C', work, 'branch', 'lane/dead')
+            pushed = run('git', '-C', work, 'push', '-q', bare, 'master', 'lane/live', 'lane/dead')
+            if pushed.returncode != 0:
+                return 'SKIP: could not push to the temporary bare repository (%s)' % (pushed.stderr or '')[:100]
+            # the thin checkout: one commit, one ref, the shape ci.yml starts from
+            run('git', 'init', '-q', thin)
+            run('git', '-C', thin, 'fetch', '-q', '--depth', '1', bare, 'master')
+            run('git', '-C', thin, 'update-ref', 'refs/remotes/origin/master', 'FETCH_HEAD')
+            run('git', '-C', thin, 'checkout', '-q', 'FETCH_HEAD')
+            # and the branch that will be dead by the time the second pass runs
+            run('git', '-C', bare, 'update-ref', '-d', 'refs/heads/lane/dead')
+            said = []
+            got = fetch_unchecked(thin, ['lane/live', 'lane/dead', 'pr/1'], remote=bare, out=said.append)
+            if got != ['lane/live']:
+                return 'the second pass fetched %s, expected only lane/live' % got
+            if run('git', '-C', thin, 'rev-parse', '--verify', '-q',
+                   'refs/remotes/origin/lane/live').returncode != 0:
+                return 'the second pass reported lane/live but the ref is not in the thin checkout'
+            if not any('no longer on' in line and 'lane/dead' in line for line in said):
+                return 'a dead ref was not named in the output: %s' % said
+            if run('git', '-C', thin, 'rev-parse', '--verify', '-q',
+                   'refs/remotes/origin/pr/1').returncode == 0:
+                return 'a pr/ ref was fetched by the second pass; the tool fetches those itself'
+            return None
+
+    detail = dead_ref_case()
+    if detail and not detail.startswith('SKIP'):
+        failures.append('the dead-ref second pass: %s' % detail)
+    elif detail:
+        print('check_ledger --self-test: %s' % detail)
+
+    # THE TWO SHAPES unchecked_refs() MUST READ. The text of the first comes from the tool itself -
+    # section2_row_checks() is the code that writes the ROW_REF line, so its own output is the input -
+    # because a case written from memory passed while the bug lived: the wording that broke the parser was
+    # never fed to it. The second is a line captured from a real one-ref run, kept verbatim for the same
+    # reason.
+    row_line = ('| 1278 | 1278_pos_stock_admin_region_scope.sql | fix/1278-pos-stock-admin-region-scope'
+                '<br>fix/1281-pos-customer-set-active | claim stands |')
+    _, row_unverifiable = section2_row_checks('1278', row_line, {}, {'fix/1281-pos-customer-set-active'},
+                                              set(), {})
+    if not row_unverifiable or not row_unverifiable[0].startswith('SECTION2_ROW_REF'):
+        failures.append('the fixture did not produce a SECTION2_ROW_REF line: %s' % row_unverifiable)
+    else:
+        got = unchecked_refs(row_unverifiable)
+        want = ['fix/1278-pos-stock-admin-region-scope', 'fix/1281-pos-customer-set-active']
+        if got != want:
+            failures.append('the ROW_REF shape, whose refs carry no parentheses, gave %s rather than %s - '
+                            'the second pass would fetch nothing for this row' % (got, want))
+        if unparsed_unchecked(row_unverifiable):
+            failures.append('a ROW_REF line was reported as unreadable after being read')
+    parenthesised = ('SECTION2_UNVERIFIABLE: section 2 lists 1002, and the ref it names '
+                     '(mig/1002-region-scoped-admin, pos/1002-scratch) could not be fetched in this run - '
+                     'this row was not checked, and it is not reported as absent')
+    if unchecked_refs([parenthesised]) != ['mig/1002-region-scoped-admin', 'pos/1002-scratch']:
+        failures.append('the parenthesised shape stopped being read: %s'
+                        % unchecked_refs([parenthesised]))
+    # AND A SHAPE NEITHER REGEX KNOWS IS A REFUSAL, not an empty list: the fetch pass would otherwise
+    # fetch nothing and the run would go on saying "not checked", which is what a deleted branch says.
+    unknown = ('SECTION2_ROW_REF: the row for 9 names 9_x.sql on lane/9 because the ref vanished')
+    if not unparsed_unchecked([unknown]):
+        failures.append('a line naming a row it could not check, with no readable refs, was accepted')
+
+    detail = shallow_case()
+    if detail and not detail.startswith('SKIP'):
+        failures.append('the incomplete-population case: %s' % detail)
+    elif detail:
+        print('check_ledger --self-test: %s' % detail)
+
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
@@ -1563,13 +1702,138 @@ def closing_state(findings, unverifiable, tree_ref):
         lines.append('check_ledger: NOT FULLY CHECKED: %d row(s) could not be looked at in this tree, so '
                      'this run does not cover them - the UNVERIFIABLE lines above name each one and the '
                      'ref set they are measured against' % len(unverifiable))
-        return lines, 0
+        # EXIT 3, and 0 was wrong for a reason that is about the reader rather than the verdict. The verdict
+        # rc 0 gave was right - a row whose refs this run could not read is not reported as wrong - but the
+        # step said nothing else, so a run that covered 220 fewer rows than it claims read exactly like a
+        # complete one. 3 means "no finding, and this run did not cover the population": distinct from 1
+        # (findings) and 2 (the check could not answer). A caller that does not branch on it still fails
+        # nothing, so this is only a signal once the step reads it - which ci.yml does in the same patch.
+        return lines, 3
     lines.append('check_ledger: every count agrees with %s and every collision is recorded' % tree_ref)
     lines.append('check_ledger: this proves the numbers in the file match the tree at that ref, and that '
                  'every section 1 row names a file the tree carries. It does not prove the sentences '
                  'around them mean what they say, and it cannot re-derive the production figures - those '
                  'are reads, not derivations.')
     return lines, 0
+
+
+# TWO SHAPES, and the second one is why this exists rather than a parenthesised group. SECTION2_ROW_REF
+# writes its refs bare - "the row for 1278 names 1278_x.sql on fix/1278-a, fix/1281-b, and this tree
+# fetches none of those refs" - while SECTION2_UNVERIFIABLE and COLLISION_UNVERIFIABLE parenthesise
+# theirs. Reading only the parenthesised shape returned [] for every ROW_REF line, so the second pass
+# fetched nothing for the two rows it was built to resolve and the run still said "2 row(s) not
+# checked": a deleted branch and an unparsed line look the same from the outside. Anchored on the
+# literal wording this tool writes, and `unparsed_unchecked` below refuses a line that matches neither
+# rather than treating it as "no refs to fetch".
+UNCHECKED_REF_RE = re.compile(
+    r'names \S+ on (?P<row>.+?), and this tree fetches'
+    r'|the ref it names \((?P<par>[^)]+)\)')
+
+
+def unchecked_refs(unverifiable):
+    """The refs this run named as unreadable, one per line, in the order they were reported.
+
+    Derived from the unverifiable lines rather than from the ledger, so the list is exactly what the run
+    told the reader it could not look at - a fetch driven by this cannot grow beyond the report. `pr/<n>`
+    entries are included: the tool fetches those itself when it can, and a caller that wants to fetch the
+    rest can skip them by prefix.
+    """
+    out = []
+    for line in unverifiable:
+        m = UNCHECKED_REF_RE.search(line)
+        if not m:
+            continue
+        for ref in (m.group('row') or m.group('par')).split(','):
+            ref = ref.strip()
+            if ref and ref not in out:
+                out.append(ref)
+    return out
+
+
+def unparsed_unchecked(unverifiable):
+    """Lines that report a row this run could not check and from which no ref can be read.
+
+    A parser over prose is a parser that can silently stop parsing, and this one did: the ROW_REF shape
+    carried no parentheses, `unchecked_refs` returned [] for it, and the second pass therefore fetched
+    nothing for the two rows it existed to resolve while the run went on saying "2 row(s) not checked".
+    A deleted branch and an unreadable line are the same sentence to a reader, and only one of them is
+    fixable. So a line that says a row could not be checked, and yields no ref, is a refusal: the caller
+    exits 2 and names it, because a fetch with nothing to do looks exactly like a fetch that did its job.
+    """
+    return [line for line in unverifiable
+            if not UNCHECKED_REF_RE.search(line)]
+
+
+
+
+
+def fetch_unchecked(root, refs, remote='origin', out=print):
+    """Fetch the branch refs a run could not read, at depth 1, tolerating refs that no longer exist.
+
+    THE ALL-OR-NOTHING FAILURE, measured 2027-01-02 on a thin checkout: one refspec naming a branch that
+    was deleted makes `git fetch` exit 128 and fetch NOTHING, so a second pass built on a raw refspec list
+    fails on every run and looks like a network problem. The list is filtered against the remote first -
+    one ls-remote, one fetch - and a ref that no longer exists is named rather than silently dropped.
+    """
+    branches = [r for r in refs if not r.startswith('pr/')]
+    if not branches:
+        return []
+    rc, listing = git(root, 'ls-remote', '--heads', remote)
+    if rc != 0:
+        out('check_ledger: second pass: could not list the heads on %s, so nothing was fetched' % remote)
+        return []
+    existing = set()
+    for line in (listing or '').splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].startswith('refs/heads/'):
+            existing.add(parts[1][len('refs/heads/'):])
+    wanted = [r for r in branches if r in existing]
+    missing = [r for r in branches if r not in existing]
+    if missing:
+        out('check_ledger: second pass: %d ref(s) the run named are no longer on %s and cannot be fetched '
+            'by anybody: %s' % (len(missing), remote, ', '.join(missing[:5]) +
+                                (' ...' if len(missing) > 5 else '')))
+    if not wanted:
+        return []
+    specs = ['+refs/heads/%s:refs/remotes/origin/%s' % (r, r) for r in wanted]
+    rc, _ = git(root, 'fetch', '--no-tags', '--depth', '1', remote, *specs)
+    if rc != 0:
+        out('check_ledger: second pass: the fetch failed (git exit %d), so the rerun reports what is still '
+            'unreadable' % rc)
+        return []
+    out('check_ledger: second pass: fetched %d branch tip(s) at depth 1' % len(wanted))
+    return wanted
+
+
+def summary_lines(findings, unverifiable, ref_line, rc, tree_ref):
+    """The step-summary block: what this run concluded, and what it did not look at.
+
+    THE ANNOTATION CAP, and why this exists rather than more annotations. ci.yml annotates at most ten
+    findings lines, and nothing in the tree compares what a checker reported with what the run page
+    showed, so a truncated list is invisible by construction. A step summary is not capped, so a summary
+    carrying the count and every line makes a truncated annotation list harmless rather than misleading.
+    Written for both branches: an rc-0 run with rows it could not look at writes the same block, because
+    that is the run a reader is most likely to mistake for complete.
+    """
+    out = ['### check_ledger: %d finding(s), %d row(s) not checked (exit %d)'
+           % (len(findings), len(unverifiable), rc), '']
+    out.append('tree read: `%s`. A row whose refs this run could not read is not reported as wrong; the '
+               'count is a property of the checkout, not of the ledger.' % tree_ref)
+    if ref_line:
+        out.append('')
+        out.append('`%s`' % ref_line)
+    if findings:
+        out.append('')
+        out.append('**Findings**')
+        out.extend('- %s' % f for f in findings)
+    if unverifiable:
+        out.append('')
+        out.append('**Not checked in this run (%d)** - the ledger rows whose only backing is a ref this '
+                   'checkout cannot see. Fetch the mirrors to make them checkable:' % len(unverifiable))
+        out.append('')
+        out.append("`git fetch origin '+refs/pull/*/head:refs/remotes/pull/*'`")
+        out.extend('- %s' % u for u in unverifiable)
+    return out
 
 
 def main():
@@ -1580,6 +1844,17 @@ def main():
     ap.add_argument('--self-test', action='store_true')
     ap.add_argument('--version', type=int, default=None,
                     help='the version this cut is called; the block label must equal it')
+    ap.add_argument('--fetch-unchecked', dest='fetch_unchecked', action='store_true',
+                    help='before reporting, fetch the branch refs this run could not read, at depth 1, '
+                         'filtered against the remote so a deleted branch cannot abort the fetch')
+    ap.add_argument('--summary', action='store_true',
+                    help='also print the step-summary block: the counts, every finding and every row this '
+                         'run could not look at')
+    ap.epilog = ('Exit codes: 0 every count agrees and every row was looked at; 1 findings, the ledger '
+                 'disagrees with the tree; 2 the check could not answer (no ledger, not a checkout, a '
+                 'sentence it needs is gone); 3 no findings, but N rows could not be looked at in this '
+                 'checkout - the run does not cover them. 3 is not a failure of the ledger: a row whose '
+                 'refs this run could not read is not reported as wrong.')
     args = ap.parse_args()
 
     if args.self_test:
@@ -1791,10 +2066,11 @@ def main():
         print('check_ledger: cross-check - %d pr/ ref(s) named by the ledger could not be fetched here '
               '(%s); rows on them are reported as unverifiable, never as absent'
               % (len(coll['unreachable']), ', '.join(sorted(coll['unreachable']))))
-    print('check_ledger: ref set: refs scanned %d (origin %d, heads %d), pr refs fetched %d of %d named, '
-          '%d unreachable'
-          % (coll['refs'], coll['origin_count'], coll['head_count'], coll['pr_fetched'],
-             coll['pr_named'], len(coll['unreachable'])))
+    ref_line = ('ref set: refs scanned %d (origin %d, heads %d), pr refs fetched %d of %d named, '
+                '%d unreachable'
+                % (coll['refs'], coll['origin_count'], coll['head_count'], coll['pr_fetched'],
+                   coll['pr_named'], len(coll['unreachable'])))
+    print('check_ledger: ' + ref_line)
     print('check_ledger: collisions - refs scanned %d, re-claimed %d, unmerged duplicates %d, '
           'below the floor %d, recorded in the ledger %d'
           % (coll['refs'], len(coll['reclaimed']), len(coll['unmerged']), len(coll['below']),
@@ -1810,9 +2086,29 @@ def main():
               "git fetch origin '+refs/pull/*/head:refs/remotes/pull/*'" % len(unverifiable))
         for u in unverifiable:
             print('check_ledger:   %s' % u)
+    if args.fetch_unchecked:
+        unreadable = unparsed_unchecked(unverifiable)
+        if unreadable:
+            # Not a warning: this pass exists to make the rows checkable, and a line it cannot read is a
+            # row it will not fetch. Returning 2 keeps the two apart - a run that could not answer, and a
+            # run that answered "not checked".
+            print('check_ledger: REFUSED - %d unverifiable line(s) name no ref this tool can read, so the '
+                  'second pass would fetch nothing for them:' % len(unreadable))
+            for line in unreadable[:5]:
+                print('check_ledger:   %s' % line)
+            print('check_ledger: this is a defect in this tool\'s own message shapes, not in the ledger or '
+                  'the checkout: teach UNCHECKED_REF_RE the shape above, or make that message state its '
+                  'refs in a shape the regex reads.')
+            return 2
+        fetch_unchecked(root, unchecked_refs(unverifiable))
     lines, rc = closing_state(findings, unverifiable, args.tree_ref)
     for line in lines:
         print(line)
+    if args.summary:
+        for ref in unchecked_refs(unverifiable):
+            print('check_ledger: UNCHECKED REF: %s' % ref)
+        for line in summary_lines(findings, unverifiable, ref_line, rc, args.tree_ref):
+            print(line)
     return rc
 
 

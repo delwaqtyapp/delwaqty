@@ -177,9 +177,12 @@ SELF_WRITTEN_CONTEXTS=("verdict-lanes")
 # there. A required context that shows as pending with zero jobs may be a run its successor
 # cancelled: the concurrency group is cancel-in-progress, so a push supersedes the run queued for the
 # previous head and the cancelled run keeps a record with no jobs in it, which is indistinguishable
-# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case - it
-# prints how many runs it read, what each concluded, and when a run was superseded - so before
-# reporting a broken workflow, run this script at the head and read that line.
+# in the checks API from a workflow that never started. This gate's CONTEXTS line names the case, but
+# by absence rather than by a label: it prints how many runs it read and what each of them concluded,
+# and a cancelled run that a later run of the same context has already replaced is dropped before the
+# list is built, so the word superseded appears nowhere. A run missing from that list is one this gate
+# judged superseded, not one it could not see - so before reporting a broken workflow, run this script
+# at the head, read that line, and count the runs rather than looking for a label.
 EXTRA_REQUIRED_CONTEXTS=("Harness suites")
 BASELINE_CONTEXTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/required_contexts_baseline.txt"
 
@@ -1257,13 +1260,13 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
     # The old literal was not wrong when it was written; it was the mechanism of that day, and a
     # rule that keeps asserting a retired mechanism refuses the workflow it is supposed to anchor.
     if ! grep -qE '^[[:space:]]+name:[[:space:]]*verdict-lanes[[:space:]]*$' <<<"$gjob"; then
-      echo "REFUSED: the 'gate' job in $wf is not named verdict-lanes, so the job that decides the verdict is not the job whose conclusion is the required context"; bad=1
+      echo "REFUSED: the 'gate' job in $wf is not named verdict-lanes, so the job that decides the verdict is not the job whose conclusion is the required context. If the gate's shape changed on purpose, this rule is what needs re-expressing, not the workflow"; bad=1
     fi
     if ! grep -qE 'bash tool/merge_gate\.sh --pr ' <<<"$gjob"; then
-      echo "REFUSED: the 'gate' job in $wf does not run the gate, so its conclusion is not the gate's decision"; bad=1
+      echo "REFUSED: the 'gate' job in $wf does not run the gate, so its conclusion is not the gate's decision. If the gate's shape changed on purpose, this rule is what needs re-expressing, not the workflow"; bad=1
     fi
     if ! grep -qE '^[[:space:]]*exit 1 ;;' <<<"$gjob"; then
-      echo "REFUSED: the 'gate' job in $wf has no path that concludes failure, so a red verdict cannot reach the required check"; bad=1
+      echo "REFUSED: the 'gate' job in $wf has no path that concludes failure, so a red verdict cannot reach the required check. If the gate's shape changed on purpose, this rule is what needs re-expressing, not the workflow"; bad=1
     fi
     nco=$(grep -cE '^[[:space:]]*(-[[:space:]]+)?uses:[[:space:]]*actions/checkout@' <<<"$gjob" || true)
     if [ "${nco:-0}" -ne 1 ]; then
@@ -1325,8 +1328,21 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # A SECOND PRODUCER IS STILL A REFUSAL. The rule exists because two rows with one name in one
   # suite make the required check ambiguous, the later row winning by an ordering nobody wrote down.
   # That failure does not care which mechanism wrote the rows, so this check does not either.
-  if grep -q 'check-runs' <<<"$(sed 's/#.*//' "$wf")"; then
-    echo "REFUSED: $wf writes a check run through the API. The required check is the job's own conclusion, and a second producer leaves two rows with one name"; bad=1
+  # A WRITE, not the string. The rule exists because a second producer makes the required check
+  # ambiguous, and a GET cannot produce a row: a step that only displays contexts must not be
+  # refused for naming the endpoint it reads. It refused the string until 2027-01-01, which told a
+  # legitimate reader it "writes a check run through the API" about a GET.
+  # WHAT COUNTS AS A WRITE: an explicit method, and the flags that imply one. `gh api --input`, and
+  # curl's -d/-F (a request with a body is a POST unless the method says otherwise), all create a row
+  # without ever spelling POST - so matching only -X/--method would have missed the easiest way to
+  # write one. THE LIMIT THAT REMAINS, and it is a limit rather than an oversight: a producer whose
+  # method is decided behind a helper script, a shell variable or a loop over a list is not on the
+  # line that names check-runs, and this rule cannot see it. That is why it is a guard against the
+  # ordinary way of writing a row and not a proof that nothing writes one.
+  WRITE_FLAG='(^|[[:space:]])(-X[[:space:]]*(POST|PATCH|PUT)|--method[[:space:]]+(POST|PATCH|PUT)|--input|--data|--data-raw|--data-binary|--field|--raw-field|-d|-F|-f)([[:space:]]|=|@|$)'
+  apiwrite=$(sed 's/#.*//' "$wf" | grep -nE "check-runs.*${WRITE_FLAG}|${WRITE_FLAG}.*check-runs")
+  if [ -n "$apiwrite" ]; then
+    echo "REFUSED: $wf writes a check run through the API ($(printf '%s' "$apiwrite" | head -1 | sed 's/^[[:space:]]*//')). The required check is the job's own conclusion, and a second producer leaves two rows with one name"; bad=1
   fi
 
   rjob=$(job_block "$wf" verdict-report-on-comment)
@@ -2343,6 +2359,8 @@ PRODUCED BY: |" 2)" \
   anchor_case "zai a second job carrying the required context's name is refused" 1 "$tmp/wf_dupname.yml" "$GS"
   awk '/^  verdict-report-on-comment:/{print "  sneaky:"; print "    name: sneaky"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: \"gh api -X POST repos/x/check-runs\"}]"} {print}' "$GW" > "$tmp/wf_apiwriter.yml"
   anchor_case "zaj a job that writes a check run through the API is refused, whoever it is" 1 "$tmp/wf_apiwriter.yml" "$GS"
+  awk '/^  verdict-report-on-comment:/{print "  context-viewer:"; print "    name: context-viewer"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: \"gh api repos/x/commits/$SHA/check-runs\"}]"} {print}' "$GW" > "$tmp/wf_apiread.yml"
+  anchor_case "zak a job that only READS check runs is anchored, because a read cannot produce a row" 0 "$tmp/wf_apiread.yml" "$GS"
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"

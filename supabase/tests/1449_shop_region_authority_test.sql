@@ -54,8 +54,11 @@ DECLARE
   v_region uuid;
   v_queue uuid;
 BEGIN
-  -- 1449: rg_root carries an EXPLICIT old created_at, and that is load-bearing rather than cosmetic. The
-  -- country rule this file asserts is _ops_scope_region(NULL) (361), which answers ORDER BY created_at LIMIT 1 over
+  -- 1449: rg_root carries an EXPLICIT created_at a century back, and that is load-bearing rather than cosmetic. It
+  -- is computed from now() and the number is large rather than exact: the property the fixture needs is "older than
+  -- any root this chain can carry", not a particular date, so 100 years is chosen to beat anything real and the
+  -- value itself is never asserted on.
+  -- The country rule this file asserts is _ops_scope_region(NULL) (361), which answers ORDER BY created_at LIMIT 1 over
   -- the parentless regions - so "the root" is whichever root the chain created first, and on a real chain that is
   -- the production country row (EG), not a fixture row that defaults to now(). Measured on the keeper's chain: a
   -- parentless region inserted inside a transaction still lost that ORDER BY to EG. Back-dating this one makes the
@@ -64,9 +67,9 @@ BEGIN
   -- _ops_scope_region(NULL) into a variable and assigning the admins to whatever it returns - would make the file
   -- depend on the chain's own data, which is the dependency this file exists to avoid.
   INSERT INTO public.regions(id, code, type, name_ar, parent_region_id, created_at)
-    VALUES (rg_root, 'TEST-1449-ROOT', 'country', 'جذر', NULL, '1900-01-01T00:00:00Z'),
-           (rgA, 'TEST-1449-RGA', 'governorate', 'منطقة أ', rg_root, '1900-01-01T00:00:01Z'),
-           (rgB, 'TEST-1449-RGB', 'governorate', 'منطقة ب', rg_root, '1900-01-01T00:00:02Z');
+    VALUES (rg_root, 'TEST-1449-ROOT', 'country', 'جذر', NULL, now() - interval '100 years'),
+           (rgA, 'TEST-1449-RGA', 'governorate', 'منطقة أ', rg_root, now() - interval '100 years' + interval '1 second'),
+           (rgB, 'TEST-1449-RGB', 'governorate', 'منطقة ب', rg_root, now() - interval '100 years' + interval '2 seconds');
   -- 1449: one box each, in empty ocean. Level 2 so it competes at the deepest level geo_region_for_point reads
   -- for a shop (it calls depth 3 and maps an APPROX village up to its parent, so a level-2 polygon is the
   -- strongest answer a fixture can give without inventing a village).

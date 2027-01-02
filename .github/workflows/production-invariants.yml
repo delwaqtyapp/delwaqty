@@ -218,9 +218,12 @@ jobs:
           #
           # THE SUCCESS SENTENCE IS PRINTED AFTER THE FAILURE EXIT, NOT BEFORE IT. "all N held" is a
           # claim about a run that had no failures, so a run where an assert raised must not reach it.
-          # It is printed under an `if` rather than as `[ ... ] && echo`, because this step runs
-          # `set -uo pipefail` without -e: a false test as the last command returns 1 and reds a step
-          # that should have passed.
+          # It is printed under an `if` rather than as `[ ... ] && echo`, because a false test as the
+          # last command returns 1 and reds a step that should have passed - and this step runs WITH
+          # -e. The wording here used to say it ran `set -uo pipefail` without -e, which was false:
+          # GitHub's default shell for a `run:` step is `bash --noprofile --norc -eo pipefail`, and
+          # this step's own `set -uo pipefail` adds to that rather than replacing it. The guard is
+          # right and still needed; only the reason this comment gave for it was wrong.
           if [ "$ran" -eq 0 ]; then
             {
               echo "## production invariants: THIS RUN PROVED NOTHING - 0 asserts were due ($pending pending installation)"

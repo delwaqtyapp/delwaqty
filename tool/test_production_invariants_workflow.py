@@ -31,7 +31,7 @@ Usage:
     python3 tool/test_production_invariants_workflow.py
 
 Exit codes:
-    0  every case behaved, and the zero-due case went red under mutation
+    0  every case behaved, and both guards went red under mutation
     1  a case did not behave, or the fixture failed to notice a removed guard
 """
 import os
@@ -46,6 +46,7 @@ WORKFLOW = os.path.join(ROOT, '.github', 'workflows', 'production-invariants.yml
 STEP = 'Run every assert that is due'
 PSQL_LINE = 'PSQL=/usr/lib/postgresql/17/bin/psql'
 GUARD = 'if [ "$ran" -eq 0 ]; then'
+SUCCESS_GUARD = 'if [ "$ran" -gt 0 ]; then'
 
 
 def extract_step(path, step):
@@ -192,6 +193,17 @@ def case_all_pending(script, workdir):
         problems.append('the warning does not carry the declaration number as its title')
     if 'asserting ' in proc.stdout:
         problems.append('a pending declaration was asserted anyway')
+    # AND THE SENTENCE THE ROW EXISTS TO REMOVE. "all N invariant assert(s) held" is a claim about
+    # coverage; with nothing due it is the exact lie this step was fixed to stop telling, and it was
+    # reachable by a mutation nothing here could see: with the guard around it removed, the step exits
+    # 0 having written "THIS RUN PROVED NOTHING - 0 asserts were due" to the summary and "all 0
+    # invariant assert(s) held on production" to stdout, and this case passed. A summary line and a
+    # log line that disagree are worse than either alone, because the reader who trusts one is told
+    # the opposite of the other.
+    if 'invariant assert(s) held' in proc.stdout:
+        problems.append('the run says the asserts held when none were due: %r'
+                        % [l for l in proc.stdout.splitlines()
+                           if 'invariant assert(s) held' in l][:1])
     return problems
 
 
@@ -258,6 +270,19 @@ def case_zero_due_watched_red(script, workdir):
     return []
 
 
+def case_success_sentence_watched_red(script, workdir):
+    """Remove the guard around the success sentence; the all-pending case must stop passing."""
+    if SUCCESS_GUARD not in script:
+        raise SystemExit('the success-sentence guard %r is not in the step any more, so this test '
+                         'cannot prove it is load-bearing' % SUCCESS_GUARD)
+    mutated = script.replace(SUCCESS_GUARD, 'if true; then')
+    problems = case_all_pending(mutated, workdir)
+    if not problems:
+        return ['with the guard around the success sentence removed the all-pending case still '
+                'passed: the fixture does not bite on that half']
+    return []
+
+
 def main():
     script = extract_step(WORKFLOW, STEP)
     if not script.strip():
@@ -271,6 +296,8 @@ def main():
         ('a list that prints nothing is refused', case_list_prints_nothing),
         ('the zero-due case goes red when its branch is removed',
          case_zero_due_watched_red),
+        ('the all-pending case goes red when the success sentence is unguarded',
+         case_success_sentence_watched_red),
     ]
     failures = 0
     for name, fn in cases:
@@ -289,8 +316,8 @@ def main():
     if failures:
         print('\n%d of %d cases failed' % (failures, len(cases)))
         return 1
-    print('\nall %d cases behaved, and the zero-due case was watched red under '
-          'mutation' % len(cases))
+    print('\nall %d cases behaved, and both guards were watched red under mutation'
+          % len(cases))
     return 0
 
 

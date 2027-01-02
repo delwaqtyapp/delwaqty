@@ -5,6 +5,11 @@
         WindowStartupLocation="CenterScreen" ResizeMode="NoResize" FontSize="15"
         Background="{DynamicResource StatusBg}">
 
+    <!-- Create-my-shop at signup (gap 2). The merchant's phone is collected because the shop belongs
+         to the merchant, not to whoever pressed the button (migration 1444): the platform owner names
+         him by number and the server resolves the account (1448). A merchant creating his own shop types
+         his own number and the server answers OWNER_NOT_PERMITTED, which the window reads as "no owner
+         to name" and carries on exactly as before. -->
     <!-- Create-my-shop at signup (gap 2). A cashier account with no merchant is
          local-only, so the till never uploads and never records commission. This
          is the one step that links it: the shop's name (what the receipt prints)
@@ -70,6 +75,16 @@
                     <TextBox x:Name="RequestBox" Background="Transparent" BorderThickness="0" Padding="12,0"
                              FontSize="16" VerticalContentAlignment="Center"
                              MaxLength="80"
+                             Foreground="{DynamicResource TextMain}"/>
+                </Border>
+
+                <TextBlock Text="رقم موبايل التاجر" FontSize="13" Margin="0,14,0,6"
+                           Foreground="{DynamicResource TextMuted}"/>
+                <Border CornerRadius="12" BorderThickness="1" Height="56"
+                        Background="{DynamicResource TileBg}" BorderBrush="{DynamicResource TileBorder}">
+                    <TextBox x:Name="OwnerPhoneBox" Background="Transparent" BorderThickness="0" Padding="12,0"
+                             FontSize="17" VerticalContentAlignment="Center" MaxLength="20"
+                             FlowDirection="LeftToRight" TextAlignment="Left"
                              Foreground="{DynamicResource TextMain}"/>
                 </Border>
 

@@ -22,6 +22,7 @@ supabase/tests/1208_deliveries_view_party_mask_test.sql	42
 supabase/tests/1227_two_insurance_switches_test.sql	48
 supabase/tests/1230_verification_reversal_reason_test.sql	25
 supabase/tests/1234_settle_refund_race_test.sql	13
+supabase/tests/1243_derived_columns_guard_test.sql	11
 supabase/tests/1243_reapply_is_a_noop_test.sql	3
 supabase/tests/1243_rollback_scope_test.sql	10
 supabase/tests/1248_pos_stock_consume_named_batch_test.sql	13

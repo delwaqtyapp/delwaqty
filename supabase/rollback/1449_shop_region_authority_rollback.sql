@@ -33,7 +33,7 @@ DO $record$
 BEGIN
   IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
     INSERT INTO supabase_migrations.rollback_records (version, reason)
-    VALUES ('1449', 'shop authority region back to the owner''s users.region_id; _shop_region_id and _merchant_owner_region dropped')
+    VALUES ('1449', 'shop authority region back to the owner''s users.region_id - _shop_region_id and _merchant_owner_region dropped')
     ON CONFLICT (version) DO UPDATE
       SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
   END IF;

@@ -744,6 +744,17 @@ jobs:
                 python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD --fetch-unchecked > /tmp/check_ledger.fetch 2>&1
                 set -e
                 cat /tmp/check_ledger.fetch
+                # THE CAUSE REACHES THE RUN PAGE, not just this log. A fetch that fails prints its reason
+                # and returns nothing, the rerun stays at 3, and the step warns - so without this the
+                # summary carries the count and the reader cannot tell a deleted branch from a network
+                # failure from a line the parser could not read. Appended before the rerun overwrites
+                # /tmp/check_ledger.out, so the reason survives whatever the rerun says.
+                {
+                  echo ""
+                  echo "**The second pass** - what fetching the refs this run could not see reported:"
+                  echo ""
+                  tail -n 20 /tmp/check_ledger.fetch
+                } >> "$GITHUB_STEP_SUMMARY" || true
                 run_ledger
               fi
               # THE SUMMARY, IN EVERY BRANCH. It used to be written only when the step failed, and it

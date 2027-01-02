@@ -1,0 +1,4 @@
+﻿item_id,barcode,sku,name_ar,name_en,category,unit,image,image_url,price,compare_at_price,stock,available
+,,,وجبة كشري,Koshary meal,,piece,,,45.00,,,1
+,,,وجبة فراخ ورز,Chicken and rice meal,,piece,,,85.00,,,1
+,,,ساندويتش فول,Foul sandwich,,piece,,,15.00,,,1

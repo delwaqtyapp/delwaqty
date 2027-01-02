@@ -636,3 +636,9 @@
 # products_stock_accounting body (699762da / 4875 against the pinned 51d579c5 / 7485).
 # The line was declared in 1423's header and never written here; this is it.
 1423 requires 1239 1240 1241 1242 1243 1244 1245 1247 1248 1249 1252 1311 1355 1363 1366
+
+# 1448 needs 1444: its test calls cashier_create_shop(text,text,uuid), the three-argument door 1444
+# creates, and the POS change landing with it sends p_owner_user_id to that door. On a target without
+# 1444 the call is a two-argument function given three arguments, which is a different error than the
+# one this file's test asserts - so the dependency is declared rather than discovered.
+1448 requires 1444

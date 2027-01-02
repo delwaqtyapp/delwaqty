@@ -100,6 +100,16 @@ namespace Delwaqty.Pos.Wpf
                 RequestBox.Focus();
                 return;
             }
+            // The merchant's number is how the shop is given an owner (1448). Only "not empty" is
+            // checked here: the server normalizes it and matches verified numbers, and a second rule on
+            // this side would be a rule that can disagree with the one that decides whose shop this is.
+            var ownerPhone = (OwnerPhoneBox.Text ?? "").Trim();
+            if (ownerPhone.Length == 0)
+            {
+                MessageText.Text = "اكتب رقم موبايل التاجر.";
+                OwnerPhoneBox.Focus();
+                return;
+            }
             _busy = true;
             CreateButton.IsEnabled = false;
             LaterButton.IsEnabled = false;
@@ -108,12 +118,26 @@ namespace Delwaqty.Pos.Wpf
             string didYouMean = null;
             try
             {
-                var made = asking
-                    ? await _accounts.CreateShopWithTypeRequestAsync(name, requested)
-                    : await _accounts.CreateShopAsync(name, typeValue);
-                CreatedShopId = made == null ? null : made.ShopId;
-                error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
-                didYouMean = made == null ? null : made.DidYouMean;
+                // 1448: whose shop this is. The number resolves to the merchant's account, and that id
+                // is what the create door takes. OWNER_NOT_PERMITTED is not a failure: it is the answer
+                // a merchant creating his own shop gets, and the door takes a null owner for him.
+                var who = await _accounts.LookupMerchantByPhoneAsync(ownerPhone);
+                if (!who.Ok && !IsSelfService(who.Error))
+                {
+                    // No id and no reason is not a success. An answer this code cannot read must not
+                    // fall through to "created" and close the window on a shop that was never made.
+                    error = string.IsNullOrEmpty(who.Error) ? "UNEXPECTED_ANSWER" : who.Error;
+                }
+                else
+                {
+                    var ownerId = who.Ok ? who.OwnerUserId : null;
+                    var made = asking
+                        ? await _accounts.CreateShopWithTypeRequestAsync(name, requested, ownerId)
+                        : await _accounts.CreateShopAsync(name, typeValue, ownerId);
+                    CreatedShopId = made == null ? null : made.ShopId;
+                    error = made == null ? "UNEXPECTED_ANSWER" : made.Error;
+                    didYouMean = made == null ? null : made.DidYouMean;
+                }
             }
             catch (Exception ex)
             {
@@ -173,7 +197,34 @@ namespace Delwaqty.Pos.Wpf
                 return "نوع النشاط ده مش متاح للكاشير. اختار نوع تاني من القائمة أو «حاجة تانية».";
             if (reason.IndexOf("REQUESTED_TYPE_REQUIRED", StringComparison.Ordinal) >= 0)
                 return "اكتب نوع نشاطك (حرفين على الأقل).";
+            // 1448: the owner could not be named. Each of these says what is actually wrong, because the
+            // fallthrough below blames the connection and sends the operator to «بعدين» - which, for a
+            // shop that was refused for want of an owner, is a loop: the window comes back next launch
+            // and says the same thing.
+            if (reason.IndexOf("OWNER_REQUIRED", StringComparison.Ordinal) >= 0)
+                return "المتجر لازم يكون باسم التاجر. اكتب رقم موبايله، ولازم يكون له حساب تاجر الأول.";
+            if (reason.IndexOf("OWNER_NOT_FOUND", StringComparison.Ordinal) >= 0)
+                return "حساب التاجر مش مفعّل. لازم يفعّل حسابه الأول، وبعدها اعمل المتجر باسمه.";
+            // The server answers MERCHANT_NOT_FOUND both for a number nobody has and for one that is on
+            // an account whose number was never verified (472: an unverified number is not a handle), so
+            // the sentence has to carry the second case and, with it, the step that clears it. A refusal
+            // that says only "not registered" is a wall for the merchant whose account already exists.
+            if (reason.IndexOf("MERCHANT_NOT_FOUND", StringComparison.Ordinal) >= 0)
+                return "مفيش حساب تاجر بالرقم ده، أو الرقم لسه مش متأكد. التاجر يعمل حساب ويفعّل رقمه من واتساب، وبعدها اعمل متجره.";
+            if (reason.IndexOf("MERCHANT_AMBIGUOUS", StringComparison.Ordinal) >= 0)
+                return "الرقم ده متسجل على أكتر من حساب. كلّم الدعم قبل ما تعمل المتجر.";
+            if (reason.IndexOf("PHONE_REQUIRED", StringComparison.Ordinal) >= 0)
+                return "اكتب رقم موبايل التاجر صح (01…).";
             return "تعذر إنشاء المتجر. اتأكد إن النت شغال وجرّب تاني، أو اضغط «بعدين».";
+        }
+
+        /// <summary>The lookup's OWNER_NOT_PERMITTED is the answer a merchant creating his own shop
+        /// gets, not a refusal to show: the create door takes a null owner for him (1444). Every other
+        /// reason is a sentence.</summary>
+        private static bool IsSelfService(string reason)
+        {
+            return !string.IsNullOrEmpty(reason)
+                && reason.IndexOf("OWNER_NOT_PERMITTED", StringComparison.Ordinal) >= 0;
         }
 
         private void Later_Click(object sender, RoutedEventArgs e)

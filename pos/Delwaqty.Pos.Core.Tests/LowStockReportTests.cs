@@ -123,6 +123,37 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void The_Untracked_Count_Is_The_Number_The_Board_Left_Out()
+        {
+            // Three products the list cannot speak for: one imported with a blank stock cell, one
+            // published with no count, one of those hidden. Only the two the shop is actually
+            // offering are counted - a hidden product is a different sentence.
+            var products = new[]
+            {
+                new RetailProduct { Id = "a", Name = "Rice", Price = 10m, Stock = null, Available = true },
+                new RetailProduct { Id = "b", Name = "Sugar", Price = 10m, Stock = null, Available = true },
+                new RetailProduct { Id = "c", Name = "Tea", Price = 10m, Stock = null, Available = false },
+                new RetailProduct { Id = "d", Name = "Bread", Price = 10m, Stock = 2m, Available = true },
+            };
+            Assert.Equal(2, LowStockReport.UntrackedCount(products));
+            Assert.Equal(0, LowStockReport.UntrackedCount(null));
+            // And the two it counts are exactly the products the board drops while the shop is still
+            // offering them. The board drops three of these four - a and b untracked, c hidden - so the
+            // difference that matters is not "what the board left out" but "what it left out and the
+            // shop still sells": that set is a and b, and it is what the number names.
+            var rows = LowStockReport.Build(products, 5m);
+            var shown = new List<string>();
+            foreach (var r in rows) shown.Add(r.Product.Id);
+            var droppedButOffered = new List<string>();
+            foreach (var p in products)
+                if (!shown.Contains(p.Id) && p.Available) droppedButOffered.Add(p.Id);
+            droppedButOffered.Sort(System.StringComparer.Ordinal);
+            Assert.Equal("a,b", string.Join(",", droppedButOffered));
+            // The hidden one is absent for its own reason and is not part of that set.
+            Assert.DoesNotContain("c", droppedButOffered);
+        }
+
+        [Fact]
         public void Null_Inputs_Do_Not_Throw()
         {
             Assert.Empty(LowStockReport.Build(null, 5));

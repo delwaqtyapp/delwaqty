@@ -99,9 +99,17 @@ namespace Delwaqty.Pos.Wpf
                 });
             }
             _grid.ItemsSource = view;
-            _status.Text = rows.Count == 0
-                ? "لا توجد نواقص: كل الأصناف المتتبعة فوق حد التنبيه."
-                : "عدد النواقص: " + rows.Count + " — الأصناف بلا عدّ مخزون لا تظهر هنا.";
+            // The number the board used to leave out. Untracked products are excluded by design, and
+            // a merchant reading a short list cannot tell a short list from a complete one - the
+            // imported product with a blank stock cell is in his catalogue and absent here, silently.
+            // The sentence only appears when there is something to say, and it names where to fix it.
+            var untracked = LowStockReport.UntrackedCount(_products.All());
+            _status.Text = (rows.Count == 0
+                    ? "لا توجد نواقص: كل الأصناف المتتبعة فوق حد التنبيه."
+                    : "عدد النواقص: " + rows.Count + ".")
+                + (untracked == 0
+                    ? ""
+                    : " وفيه " + untracked + " صنف مش بيتتبع مخزونه، فمش ظاهر هنا — تقدر تظبطه من شاشة الأصناف.");
         }
 
         private void CopyOrder()

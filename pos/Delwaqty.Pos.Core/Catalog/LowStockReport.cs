@@ -40,6 +40,21 @@ namespace Delwaqty.Pos.Core.Catalog
             public decimal SuggestedQty;
         }
 
+        /// <summary>
+        /// How many products the list cannot speak for: available, and carrying no stock count at all.
+        ///
+        /// The exclusion is deliberate - an item published with no count is untracked, not a tracked zero -
+        /// but a merchant reading a short list has no way to know the list is short. That silence is what
+        /// this number closes: an imported product with a blank stock cell sits in the catalogue and
+        /// nowhere on this board, and until now nothing said so. Unavailable products are not counted
+        /// here: the shop hid those on purpose, and that is a different sentence.
+        /// </summary>
+        public static int UntrackedCount(IEnumerable<RetailProduct> products)
+        {
+            return (products ?? Enumerable.Empty<RetailProduct>())
+                .Count(p => p != null && p.Available && !p.Stock.HasValue);
+        }
+
         public static List<Row> Build(IEnumerable<RetailProduct> products, decimal threshold)
         {
             if (threshold < 0m) threshold = 0m;

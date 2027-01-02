@@ -559,6 +559,7 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
     settled_from_rollback, gone_with_their_object, accepted_as_new = [], [], []
     failed = {}
     exempt_all, exempt_notes = {}, []
+    registers, register_hits = {}, {}
     order = []
 
     for p in paths:
@@ -585,6 +586,8 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
         # catches a rollback that forgot to restore.
         rollback_acls[stem] = plan_acls(rb.read_text(encoding='utf-8'))
         exempt, reason = exemptions(stem)
+        registers[stem] = exempt
+        register_hits.setdefault(stem, set())
         for key in list(created) + list(replaced):
             # The register names a function without its arity ('function:create_reservation') and
             # this check keys one WITH it ('function:create_reservation(6)'), so a bare `key in
@@ -595,6 +598,7 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
                 replaced.pop(key, None)
                 hit = key if key in exempt else _exempt_name(key)
                 exempt_all[key] = stem
+                register_hits[stem].add(hit)
                 exempt_notes.append(f'{stem} {key} ({exempt[hit]})')
         order.append((stem, rb))
         if not created and not replaced and not acls:
@@ -738,6 +742,32 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
         'privileges; data; DDL inside a DO block or dynamic SQL, which the parser cannot see')
     for note in exempt_notes:
         out(f'EXEMPT (recorded gap in check_rollback_coverage.BASELINE): {note}')
+    # THE REGISTER REPORTS WHAT IT DID NOT COVER. exempt_notes is appended only for a key that
+    # MATCHED, so before this line an entry that never matches printed nothing at all: 910's two
+    # keys have been dead since they were written, both tables created inside a DO block the parser
+    # cannot see, and 604's four would have gone dead the moment the arity key landed. A register
+    # nobody audits is a list that decays quietly, so every run says how much of it this run
+    # exercised and names the entries it did not - with the population stated, because a count
+    # without its population is the same defect one level up.
+    #
+    # A report, not a refusal. An entry can be dead for a reason that is nobody's fault - a parser
+    # limit, a table built inside dynamic SQL - and the run still has to say so rather than fail on
+    # it; what it must not do is stay silent.
+    dead = [(stem, key) for stem, reg in sorted(registers.items())
+            for key in sorted(reg) if key not in register_hits.get(stem, set())]
+    total = sum(len(reg) for reg in registers.values())
+    if total == 0:
+        # AN EMPTY POPULATION IS ITS OWN ANSWER. "All 0 entries matched something" is a reassuring
+        # sentence over an audit that looked at nothing - the same failure this line exists to
+        # catch, wearing better manners. A run whose migrations carry no register entries has not
+        # audited the register, and it has to say that rather than let a green imply it did.
+        out('REGISTER: no entries were in scope for this run, so nothing about the register was '
+            'audited - this is not a clean register')
+    elif dead:
+        out(f'REGISTER: {len(dead)} of {total} entries for the migration(s) this run looked at '
+            f'matched nothing: ' + ', '.join(f'{stem} {key}' for stem, key in dead))
+    else:
+        out(f'REGISTER: all {total} entries for the migration(s) this run looked at matched something')
     return problems
 
 
@@ -746,6 +776,9 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
 def self_test():
     """The decision path, without a database: every case names what it would catch."""
     import tempfile
+    # The register line's two cases swap the register out; the name is a module global that
+    # check() reads, so the swap has to be declared before its first use in this function.
+    global exemptions
 
     failures = 0
     cases = 0
@@ -1221,6 +1254,43 @@ def self_test():
                 os.chdir(was)
             report('a real depth-1 clone of a merge commit resolves its parent and scopes the diff',
                    err == '' and files == ['supabase/migrations/1435_merge.sql'], (files, err))
+
+    # THE REGISTER LINE, both directions, with a register the test controls rather than the real
+    # one. Without these the new report is asserted by nothing - a report whose own behaviour no
+    # case can go red on is the defect this line exists to catch, applied to the line itself.
+    real_exemptions = exemptions
+    try:
+        exemptions = lambda stem: ({'table:never_created': 'table'}, 'a register with one dead entry')
+        mig, rb = fixture(sql)
+        lines = []
+        chk([mig], FakeDb({}), fake_runner(), out=lines.append)
+        named = [l for l in lines if l.startswith('REGISTER')]
+        report('an entry that matches nothing is reported, named, and counted against its population',
+               len(named) == 1 and 'matched nothing' in named[0]
+               and 'table:never_created' in named[0] and '1 of 1' in named[0], named)
+        cleanup(rb)
+
+        exemptions = lambda stem: ({}, 'a migration with no register entries')
+        mig, rb = fixture(sql)
+        lines = []
+        chk([mig], FakeDb({}), fake_runner(), out=lines.append)
+        named = [l for l in lines if l.startswith('REGISTER')]
+        report('a run that looked at no register entries says nothing was audited, rather than all clear',
+               len(named) == 1 and 'no entries were in scope' in named[0]
+               and 'matched something' not in named[0], named)
+        cleanup(rb)
+
+        exemptions = lambda stem: ({'table:t1': 'table'}, 'a register with one live entry')
+        mig, rb = fixture(sql)
+        lines = []
+        chk([mig], FakeDb({}), fake_runner(), out=lines.append)
+        named = [l for l in lines if l.startswith('REGISTER')]
+        report('a register whose entries all match says so rather than staying quiet',
+               len(named) == 1 and 'matched something' in named[0]
+               and 'matched nothing' not in named[0], named)
+        cleanup(rb)
+    finally:
+        exemptions = real_exemptions
 
     total = cases
     print(f'check_rollback_restores self-test: {total - failures} of {total} cases behaved as intended')

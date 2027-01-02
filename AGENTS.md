@@ -74,8 +74,8 @@ R3 and R14 both say "money/tool paths" and neither of them says what that means.
 | Path | Why it is money |
 | --- | --- |
 | `AGENTS.md` | the rule text this gate enforces. `tool/` is money by path, so the mechanism was protected and the rule it enforces was not: a pull request that changed only the rule text merged on one lane's GO, and the gate then enforced the rewritten rule faithfully. Found by the DB keeper on 2026-12-20 at 02:21. |
-| `.gitleaks.toml` | the configuration of the Secret scan: `gitleaks-action@v2` reads it at `.github/workflows/ci.yml:925`. It already allowlists three regexes, so one lane's GO on a fourth makes that required context blind to whatever the regex matches. Found by the security reviewer on 2026-12-21 while reviewing the rule-file change itself. |
-| `analysis_options.yaml` | the configuration of Analyze & Format: `flutter analyze` reads it at `.github/workflows/ci.yml:254`. Weakening a lint there makes that required context pass on code it would otherwise fail. Found in the same review. |
+| `.gitleaks.toml` | the configuration of the Secret scan: `gitleaks-action@v2` reads it in the `gitleaks` job of `.github/workflows/secret-scan.yml`, the step that uses `gitleaks/gitleaks-action@v2` (`secret-scan.yml:45`). It already allowlists three regexes, so one lane's GO on a fourth makes that required context blind to whatever the regex matches. Found by the security reviewer on 2026-12-21 while reviewing the rule-file change itself. |
+| `analysis_options.yaml` | the configuration of Analyze & Format: `flutter analyze` reads it in the Analyze step of the Analyze & Format job of `.github/workflows/ci.yml` (`ci.yml:220`). Weakening a lint there makes that required context pass on code it would otherwise fail. Found in the same review. |
 
 A path that merely starts with one of these names is a different file: the match is exact, and
 self-test case rr4 is the one that says so.

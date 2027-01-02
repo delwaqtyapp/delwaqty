@@ -36,18 +36,44 @@ case "${1:-}" in
 esac
 
 run_diff() { # <mode> <commit>
-  local mode=$1 commit=$2 parents
-  parents=$(git rev-list --parents -n 1 "$commit" 2>/dev/null | wc -w)
-  if [ "${parents:-0}" -lt 3 ]; then
+  local mode=$1 commit=$2 parent="" nparents=0 shallow=0
+  if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then shallow=1; fi
+  # COUNT THE PARENTS FROM THE COMMIT OBJECT, not from `git rev-list --parents`. A depth-1 checkout
+  # has the merge commit and not its parent's object, and rev-list then prints the commit alone - so
+  # a merge commit reads as a single-parent one, which is how this script refused a good merge commit
+  # at 6f2986a4 and blamed a merge-up. The object always records its parents, so cat-file is the
+  # instrument that answers the question.
+  nparents=$(git cat-file -p "$commit" 2>/dev/null | grep -c '^parent ' || true)
+  parent=$(git cat-file -p "$commit" 2>/dev/null | awk '/^parent /{print $2; exit}')
+  if [ "${nparents:-0}" -lt 2 ]; then
     echo "REFUSED: $commit is not a merge commit, so it has no base tip to measure this pull request against. This script measures a pull request's own changes from the first parent of its merge commit, and a commit with one parent has no such base." >&2
     echo "  Before loosening this: find out which commit you are standing on. On a pull_request run, actions/checkout gives you GitHub's merge commit for the pull request (refs/pull/<n>/merge), whose first parent is the base branch tip - that is the commit this script wants." >&2
     echo "  The commit that trips this is usually a branch's own merge-up ('Merge master into <branch>'): its first parent is the HEAD, not the base, so measuring from it would report the base branch's changes as if they were this pull request's - a range too NARROW, which hides the pull request's own work and would green a database proof over a database change it never looked at." >&2
     echo "  Do not fix that by diffing against origin/master or a recorded base.sha: a range that is too WIDE is visible because it names other people's files, and that is the defect this script was written to remove (2027-01-01, #2344)." >&2
     return 1
   fi
+  # A MERGE COMMIT WHOSE FIRST PARENT IS NOT IN THE CHECKOUT. Two routes, and the order is
+  # deliberate. Fetching the recorded sha at depth 1 needs no refspec; `git fetch --deepen=1 origin`
+  # deepens only what the configured refspec covers, and a pull_request checkout is a detached HEAD
+  # at refs/pull/<n>/merge, which no refspec covers - so the sha route is tried first and the deepen
+  # is the fallback for a remote that will not serve a sha. The script deepens itself rather than
+  # asking each call site to set fetch-depth: a call site that forgets is the same class of defect as
+  # three call sites computing their own diff, and this script exists to end that class.
+  if ! git cat-file -e "${parent}^{commit}" 2>/dev/null; then
+    git fetch --no-tags --depth=1 origin "$parent" >/dev/null 2>&1 || true
+  fi
+  if ! git cat-file -e "${parent}^{commit}" 2>/dev/null; then
+    git fetch --no-tags --deepen=1 origin >/dev/null 2>&1 || true
+  fi
+  if ! git cat-file -e "${parent}^{commit}" 2>/dev/null; then
+    echo "REFUSED: $commit is a merge commit, but its first parent $parent is not in this checkout and this script could not fetch it. In a shallow checkout that is the normal shape: the merge commit is present and the parent is not." >&2
+    echo "  This is a checkout problem, not a merge-up: the merge commit is the right commit. Give the step a checkout that has the parent - fetch-depth: 2 or 0 on actions/checkout - or let this script's fetch reach the remote. Do NOT loosen the refusal: the range it protects is the pull request's own changes, and a guessed base is how #2344 refused seven Dart files for another pull request's tool/check_ledger.py." >&2
+    [ "$shallow" = 1 ] && echo "  (The repository is shallow: $(git rev-parse --is-shallow-repository).)" >&2
+    return 1
+  fi
   case "$mode" in
-    --name-only) git diff --name-only --no-renames "$commit^1" "$commit" ;;
-    --diff) git diff "$commit^1" "$commit" ;;
+    --name-only) git diff --name-only --no-renames "$parent" "$commit" ;;
+    --diff) git diff "$parent" "$commit" ;;
   esac
 }
 
@@ -56,6 +82,11 @@ do_self_test() {
   # the script's own path, not $OLDPWD: the self-test cd's into a scratch tree, and a caller who
   # was not standing in the repo root would otherwise point every case at a file that is not there
   self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+  # THE WORKFLOW CASES READ THE REPOSITORY, NOT THE SCRATCH TREE. The first version resolved them
+  # from $0 INSIDE the subshell that has cd'd into the scratch tree, so the glob matched nothing,
+  # the loop body never ran and the case passed on an empty set - which is how it stayed green while
+  # all three call sites were broken. An absolute root, resolved before the cd, is the fix.
+  repo=$(cd "$(dirname "$self")/.." && pwd)
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' RETURN
   (
@@ -78,6 +109,9 @@ do_self_test() {
     # the head into it, so the first parent is the base and the second is the pull request.
     git checkout -q masterline
     git merge -q --no-ff pr -m "merge pr into base" >/dev/null 2>&1
+    # The sha route is the one a pull_request checkout needs, so the scratch remote has to serve a
+    # sha the way GitHub does; without this the shallow case would only ever exercise the fallback.
+    git config uploadpack.allowReachableSHA1InWant true
     local merge; merge=$(git rev-parse HEAD)
     # the range this script computes: the pull request's own files only
     out=$(bash "$self" --name-only "$merge")
@@ -97,12 +131,46 @@ do_self_test() {
     if bash "$self" --name-only "$base_sha" >/dev/null 2>&1; then
       echo "FAIL  a non-merge commit was measured instead of refused"; exit 1
     fi
+    # THE CHECKOUT CI ACTUALLY HANDS THIS SCRIPT. Every case above runs in a full repository this
+    # test built itself, and that is not the shape actions/checkout@v4 gives a step: depth 1, so the
+    # merge commit is present and its first parent object is not, and a merge commit then reads as a
+    # single-parent commit. At 6f2986a4 all four cases passed while all three call sites failed for
+    # exactly that reason - the test measured a repository it made, not the one CI makes.
+    git clone -q --depth=1 --branch masterline "file://$tmp" "$tmp/shallow" 2>/dev/null
+    if [ ! -d "$tmp/shallow/.git" ]; then
+      echo "FAIL  could not build the shallow clone this case needs"; exit 1
+    fi
+    if [ "$(cd "$tmp/shallow" && git rev-parse --is-shallow-repository)" != "true" ]; then
+      echo "FAIL  the clone is not shallow, so this case proves nothing about a depth-1 checkout"; exit 1
+    fi
+    if [ "$(cd "$tmp/shallow" && git rev-list --parents -n 1 HEAD | wc -w)" -ge 3 ]; then
+      echo "FAIL  the shallow clone already shows HEAD's parents, so it is not the CI shape"; exit 1
+    fi
+    shallow_out=$(cd "$tmp/shallow" && bash "$self" --name-only 2>&1) || {
+      echo "FAIL  the helper refused a good merge commit in a depth-1 checkout:"; printf '%s\n' "$shallow_out" | sed 's/^/        /'; exit 1; }
+    if printf '%s\n' "$shallow_out" | grep -qx 'tool/check_ledger.py'; then
+      echo "FAIL  the shallow checkout's range contains another pull request's file"; exit 1
+    fi
+    if [ "$(printf '%s\n' "$shallow_out" | grep -c '_test\.dart$')" != 7 ]; then
+      echo "FAIL  the shallow checkout's range does not hold the seven Dart files: $shallow_out"; exit 1
+    fi
+
     # THE CALL SITES, kept as a case: a workflow that computes the pull request's own diff for
     # itself puts the defect back in a new place, and the helper being right would not save it.
-    # Checked by text, because the workflows cannot be executed here; a workflow that calls this
-    # script and ALSO diffs for itself is the shape to refuse, not one to prefer.
-    local wf hits bad=0
-    for wf in "$(dirname "$0")"/../.github/workflows/*.yml; do
+    # ABSENCE OF THE OLD TEXT IS NOT THIS CASE. The first version checked only that no workflow
+    # contained the old two-dot form, which passed while all three call sites were broken; a call
+    # site has to be seen ASKING for the range, not merely not doing it the old way.
+    local wf hits bad=0 f
+    for f in ci.yml merge-gate-tests.yml workflow-lint.yml; do
+      wf="$repo/.github/workflows/$f"
+      if [ ! -f "$wf" ]; then
+        echo "FAIL  $f is missing, so this case cannot say whether it asks for the range"; bad=1; continue
+      fi
+      if ! grep -q 'tool/pr_diff\.sh' "$wf"; then
+        echo "FAIL  $f does not call tool/pr_diff.sh - that call site computes its own range again"; bad=1
+      fi
+    done
+    for wf in "$repo"/.github/workflows/*.yml; do
       [ -f "$wf" ] || continue
       hits=$(grep -nE 'git diff[^|]*(FETCH_HEAD|BASE_SHA)' "$wf")
       if [ -n "$hits" ]; then
@@ -111,9 +179,14 @@ do_self_test() {
         bad=1
       fi
     done
+    n_wf=$(ls "$repo"/.github/workflows/*.yml 2>/dev/null | wc -l)
+    if [ "${n_wf:-0}" -lt 1 ]; then
+      echo "FAIL  no workflow files were found under $repo, so the call-site case examined nothing"; bad=1
+    fi
     [ "$bad" = 0 ] || exit 1
-    echo "PASS  no workflow computes its own two-dot diff; every one asks tool/pr_diff.sh for the range"
+    echo "PASS  every call site asks tool/pr_diff.sh for the range, and none computes its own two-dot diff"
     echo "PASS  the range is the merge commit against its first parent: seven files, no other PR's file"
+    echo "PASS  the same range in a depth-1 clone, where the first parent is not in the checkout"
     echo "PASS  the old two-dot range from the recorded base still contains the other PR's file"
     echo "PASS  a commit that is not a merge commit is refused"
   ) || rc=1

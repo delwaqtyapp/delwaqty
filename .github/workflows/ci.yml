@@ -152,6 +152,13 @@ jobs:
           # installs is the larger cost beside it.
           fetch-depth: 0
           persist-credentials: false
+      - name: The pull request diff helper, case by case
+        # NOTHING RAN THIS BEFORE. Its cases existed and no workflow invoked them, which is a test
+        # that is green in a report and absent in CI - the same hole as a check that records nothing.
+        # It sits in a required context so a path filter or a job-level skip cannot drop it, and it
+        # needs no SDK: it reads git and builds its own scratch repositories, including the depth-1
+        # checkout shape that broke all three call sites at 6f2986a4 while every case still passed.
+        run: bash tool/pr_diff.sh --self-test
       - name: The Flutter version is declared in one place and read from it
         # Runs before anything installs an SDK: it reads files, needs no Flutter,
         # and fails on a workflow that writes a version down instead of reading

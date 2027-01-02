@@ -1,0 +1,4 @@
+﻿item_id,barcode,sku,name_ar,name_en,category,unit,image,image_url,price,compare_at_price,stock,available
+,,,تيشيرت قطن,Cotton t-shirt,,piece,,,250.00,,20,1
+,,,جينز,Jeans,,piece,,,550.00,,12,1
+,,,جاكيت,Jacket,,piece,,,900.00,1100.00,6,1

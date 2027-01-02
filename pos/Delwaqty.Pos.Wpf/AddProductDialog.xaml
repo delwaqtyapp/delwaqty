@@ -86,6 +86,25 @@
                     </StackPanel>
                 </Grid>
 
+                <TextBlock Text="وحدة البيع" Style="{StaticResource FieldLabel}" Margin="2,10,2,6"
+                           Foreground="{DynamicResource TextSub}"/>
+                <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource TileBg}"
+                        BorderBrush="{DynamicResource TileBorder}">
+                    <!-- The picker says كيلو and the printed slip says كجم, for the same unit, and that is
+                         intended: this is a list a merchant reads, so it uses the spoken word, while the
+                         slip is what the customer takes home and كجم is the standard abbreviation on an
+                         Egyptian receipt. Two names, one decision - not an oversight to be tidied up. -->
+                    <ComboBox x:Name="UnitBox" FontSize="16" Height="48" Margin="8,0" BorderThickness="0"
+                              Background="Transparent" FlowDirection="RightToLeft"
+                              SelectedIndex="0">
+                        <ComboBoxItem Tag="piece" Content="قطعة"/>
+                        <ComboBoxItem Tag="kg" Content="كيلو"/>
+                        <ComboBoxItem Tag="g" Content="جرام"/>
+                        <ComboBoxItem Tag="litre" Content="لتر"/>
+                        <ComboBoxItem Tag="pack" Content="عبوة"/>
+                    </ComboBox>
+                </Border>
+
                 <TextBlock Text="الباركود (اختياري)" Style="{StaticResource FieldLabel}" Margin="2,10,2,6"
                            Foreground="{DynamicResource TextSub}"/>
                 <Border CornerRadius="12" BorderThickness="1" Background="{DynamicResource TileBg}"

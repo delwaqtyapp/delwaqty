@@ -106,19 +106,27 @@ namespace Delwaqty.Pos.Core.Tests
             var stub = new StubHandler().Ok("[{\"id\":\"p-11\"}]");
             var client = new SyncClient("https://x.supabase.co", "anon", new HttpClient(stub));
             var creator = new ProductCreator(client, "m-1");
-            // Fractional stock: the platform column is whole units, so publishing would
-            // silently cut the fraction. Refuse permanently (retrying cannot fix it);
-            // the merchant reads Arabic naming the problem and the edit to make.
+            // A fraction on a unit that counts whole things is still refused: two and a half pieces
+            // is not a shelf. Refuse permanently (retrying cannot fix it); the merchant reads Arabic
+            // naming the problem and the edit to make.
             var fractional = await Assert.ThrowsAsync<PublishRefusalException>(() => creator.CreateAsync(null,
-                new RetailProduct { Name = "Rice", Price = 10m, Stock = 2.5m, Unit = "kg" }));
+                new RetailProduct { Name = "Rice", Price = 10m, Stock = 2.5m, Unit = "piece" }));
             Assert.Contains("فيه كسر", fractional.Message);
-            Assert.Contains("عدّل المخزون لعدد صحيح", fractional.Message);
+            Assert.Contains("كيلو أو جرام أو لتر", fractional.Message);
             // A unit this build does not know must not be published as a piece.
             var unit = await Assert.ThrowsAsync<PublishRefusalException>(() => creator.CreateAsync(null,
                 new RetailProduct { Name = "Rice", Price = 10m, Stock = 2m, Unit = "crate" }));
             Assert.Contains("مش معروفة للمنصة", unit.Message);
             Assert.Contains("اختار وحدة معروفة", unit.Message);
             Assert.Empty(stub.Requests);
+            // And a fraction on a measured unit is published AS ITSELF. This used to be refused for
+            // every unit, from the days when stock_quantity was an integer: after 1423 the column
+            // carries three decimals, so refusing it here would make the catalogue door disagree
+            // with the import about the same shelf - and the cast to int would cut 2.5 kg to 2.
+            var measured = await creator.CreateAsync(null,
+                new RetailProduct { Name = "Rice", Price = 10m, Stock = 2.5m, Unit = "kg" });
+            Assert.Equal("p-11", measured);
+            Assert.Contains("\"stock_quantity\":2.5", stub.Requests[0].Body);
         }
 
         [Fact]

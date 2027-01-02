@@ -70,6 +70,46 @@ namespace Delwaqty.Pos.Core.Tests
         /// own assertion: exactly the printer width, and the total is the last thing on it.
         /// </summary>
         [Fact]
+        public void A_Wide_Quantity_Never_Eats_The_Amount()
+        {
+            var s = new SaleBuilder();
+            // 100.5 kg at 340.55 is 34,225.28. Before this fix the row printed "34225.2": the quantity
+            // cell overflowed into the money and the row's closing TrimTo cut the total's last digit.
+            s.AddLine(new SaleLine { Name = "أرز", Qty = 100.5m, UnitPrice = 340.55m, IsWeightBased = true, Unit = "kg" });
+            // And a three-decimal quantity, which this same change is what made reachable.
+            s.AddLine(new SaleLine { Name = "لحمة", Qty = 2.555m, UnitPrice = 340m, IsWeightBased = true, Unit = "kg" });
+            s.AddPayment("cash", s.Total);
+            s.Close();
+            var text = ReceiptBuilder.Build(Ctx(), s);
+            Assert.Contains("34225.28", text);
+            Assert.Contains("868.70", text);
+            Assert.Contains("100.5 كجم", text);
+            Assert.Contains("2.555 كجم", text);
+            foreach (var raw in text.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                Assert.True(line.Length <= ReceiptBuilder.Width,
+                    "a line is " + line.Length + " columns in a " + ReceiptBuilder.Width + "-column receipt: [" + line + "]");
+            }
+
+            // A quantity too wide to share the row at all goes on its own line, whole, and the money
+            // keeps its columns - the branch exists so no future width can eat an amount.
+            var s2 = new SaleBuilder();
+            s2.AddLine(new SaleLine { Name = "x", Qty = 1234567890123456789m, UnitPrice = 12.34m, IsWeightBased = true, Unit = "kg" });
+            s2.AddPayment("cash", s2.Total);
+            s2.Close();
+            var wide = ReceiptBuilder.Build(Ctx(), s2);
+            Assert.Contains("1234567890123456789 كجم", wide);
+            Assert.Contains("12.34", wide);
+            foreach (var raw in wide.Split('\n'))
+            {
+                var line = raw.TrimEnd('\r');
+                Assert.True(line.Length <= ReceiptBuilder.Width,
+                    "an over-wide quantity pushed a line to " + line.Length + " columns: [" + line + "]");
+            }
+        }
+
+        [Fact]
         public void The_Line_Item_Row_Is_Exactly_The_Printer_Width()
         {
             var s = new SaleBuilder();

@@ -68,7 +68,7 @@ namespace Delwaqty.Pos.Core.Sales
             foreach (var l in sale.Lines)
             {
                 sb.AppendLine(TrimTo(l.Name, Width));
-                sb.AppendLine(Pad("   ", Fmt(l.Qty), Fmt(l.UnitPrice), Fmt(l.Total)));
+                sb.AppendLine(Figures(QtyText(l), l.UnitPrice, l.Total));
             }
             sb.AppendLine(Line('-'));
             sb.AppendLine(RowTotal("الإجمالي قبل الخصم", sale.Subtotal));
@@ -95,6 +95,60 @@ namespace Delwaqty.Pos.Core.Sales
             return MoneyText.Money(v);
         }
 
+        /// <summary>
+        /// The quantity cell. A weight line names its unit beside the figure - "0.75 كجم" - because
+        /// 0.75 alone reads as three quarters of a piece, and the slip is the only thing the customer
+        /// keeps. A counted line stays a bare number, exactly as before.
+        ///
+        /// The unit comes from the line (SaleLine.Unit), which carries the product's own unit; a line
+        /// the till invented carries none, and then the till's own reading of the quantity decides -
+        /// a fractional ring means measured, which is how a quick line typed as 0.5 was already
+        /// treated. The receipt is still a pure function of the sale: nothing here reads the cache.
+        /// </summary>
+        private static string QtyText(SaleLine l)
+        {
+            var q = QtyNumber(l.Qty);
+            var label = UnitLabel(l.Unit, l.IsWeightBased);
+            return label == null ? q : q + " " + label;
+        }
+
+        /// <summary>
+        /// The unit a line prints, or null when it prints none.
+        ///
+        /// The product's own unit wins when the line carries one: a litre of oil prints لتر and a kilo
+        /// of meat prints كجم, and neither is guessed from the quantity. A line with no unit - a quick
+        /// line the till invented, which the cashier typed as a weight - keeps the old fallback so a
+        /// measured line still names what it is. A counted unit (piece, pack) prints nothing at all,
+        /// which is the shape every receipt had before this change.
+        /// </summary>
+        private static string UnitLabel(string unit, bool weightBased)
+        {
+            switch ((unit ?? "").Trim().ToLowerInvariant())
+            {
+                case "kg": return "كجم";
+                case "g": return "جم";
+                case "litre": return "لتر";
+                case "piece":
+                case "pack": return null;
+            }
+            return weightBased ? WeightLabel : null;
+        }
+
+        /// <summary>The unit label a measured line prints. Arabic, because the slip is Arabic.</summary>
+        public const string WeightLabel = "كجم";
+
+        /// <summary>
+        /// Up to three decimals, invariant, no padding: 0.75 prints "0.75", 2 prints "2", 0.005
+        /// prints "0.005". Not MoneyText.Money, which rounds to two - a weight is not money, and the
+        /// column that holds it is numeric(12,3) since 1423.
+        /// </summary>
+        private static string QtyNumber(decimal v)
+        {
+            return v == decimal.Truncate(v)
+                ? v.ToString("0", CultureInfo.InvariantCulture)
+                : v.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+
         private static string RowTotal(string label, decimal amount)
         {
             var value = Fmt(amount);
@@ -104,14 +158,56 @@ namespace Delwaqty.Pos.Core.Sales
 
         // Column widths, and why these numbers: the row has to fit Width (42) WITH the
         // three-space indent the item row carries, and a money column must never be the
-        // thing that gets trimmed. Nine characters holds 999999.99, so 18 + 6 + 9 + 9 = 42
+        // thing that gets trimmed. Nine characters holds 999999.99, so 16 + 8 + 9 + 9 = 42
         // exactly, and the name column - which no item row uses, because the product name
         // is printed on its own line above the columns - is what absorbs the indent.
-        private const int NameWidth = 18;
-        private const int QtyWidth = 6;
+        //
+        // The quantity column is 8 and not 6 because a measured line carries its unit in it:
+        // "0.75 كجم" is 8 characters - four for the figure, one space, three for the label - and 6
+        // trimmed the label to "0.75 ك". A three-decimal figure is 9 and does not fit even here, which
+        // is why the figures are laid out by Figures() rather than by these widths alone: the width is
+        // where the columns start, not a promise that a cell can never be wider.
+        private const int NameWidth = 16;
+        private const int QtyWidth = 8;
+        /// <summary>The indent every figure row carries, and the floor <see cref="Figures"/> keeps
+        /// for it when it hands the rest of the room to the quantity.</summary>
+        private const int MinIndent = 3;
         private const int PriceWidth = 9;
         private const int TotalWidth = 9;
 
+        /// <summary>
+        /// One item's figures: the quantity, the price and the line total.
+        ///
+        /// The money block is fixed width and is built FIRST, from the right, so an amount is never the
+        /// thing that gets cut. The row used to be built left to right and finished with
+        /// TrimTo(row, Width), and PadLeft hands back an over-long cell unchanged: a 100.5 kg line at
+        /// 340.55 therefore printed "34225.2" - the last digit of the money, gone, on the customer's
+        /// paper. A three-decimal quantity made that reachable at a hundredweight instead of a thousand.
+        ///
+        /// Now the quantity takes its room out of the indent, and a quantity too wide to share the row
+        /// at all goes on its own line, whole, above the figures. Every line stays inside Width, and the
+        /// last character of the row is always the last digit of the amount.
+        /// </summary>
+        private static string Figures(string qty, decimal price, decimal total)
+        {
+            qty = qty ?? "";
+            var money = PadLeft(Fmt(price), PriceWidth) + PadLeft(Fmt(total), TotalWidth);
+            // Clamped: a price or a total wider than the receipt cannot leave the indent negative, and
+            // the money block is what the clamp protects.
+            var room = Math.Max(MinIndent, Width - money.Length);
+            if (qty.Length > room - MinIndent)
+            {
+                return PadLeft(TrimTo(qty, Width), Width) + Environment.NewLine +
+                       new string(' ', room) + money;
+            }
+            return new string(' ', room - qty.Length) + qty + money;
+        }
+
+        /// <summary>
+        /// The header row only. It is the one caller left, because a header is fixed text whose cells
+        /// are all short - the item rows go through <see cref="Figures"/>, which cannot truncate an
+        /// amount. Do not move a figure row back onto this.
+        /// </summary>
         private static string Pad(string a, string b, string c, string d)
         {
             var s = TrimTo(a, NameWidth);

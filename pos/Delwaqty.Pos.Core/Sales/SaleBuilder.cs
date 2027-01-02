@@ -24,6 +24,7 @@ namespace Delwaqty.Pos.Core.Sales
         private decimal _unitPrice;
         private decimal _discountAmount;
         private bool _isWeightBased;
+        private string _unit;
         private bool _declaredMedicine;
 
         // null for quick lines not in the store's products
@@ -83,6 +84,20 @@ namespace Delwaqty.Pos.Core.Sales
                 Raise("DiscountAmount");
                 Raise("Total");
             }
+        }
+
+        /// <summary>
+        /// The unit this line is sold in - "kg", "g", "litre", "piece", "pack" - taken from the product
+        /// when the line comes from the catalogue, and null for a quick line the till invented.
+        ///
+        /// It is what lets the receipt name the right unit. IsWeightBased alone cannot: it is the till's
+        /// reading of the QUANTITY (a fractional ring marks the line measured), so a litre of oil rung
+        /// as 0.5 was labelled كجم on the slip - wrong on the one part the customer takes home.
+        /// </summary>
+        public string Unit
+        {
+            get { return _unit; }
+            set { if (_unit != value) { _unit = value; Raise("Unit"); } }
         }
 
         public bool IsWeightBased

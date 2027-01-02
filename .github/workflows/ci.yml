@@ -523,6 +523,21 @@ jobs:
         run: |
           python3 tool/check_self_test_coverage.py --self-test
           python3 tool/check_self_test_coverage.py
+      - name: Production invariants summary says when it proved nothing
+        # 2026-12-28: a manual dispatch of production-invariants.yml concluded
+        # success while asserting zero invariants - its only declaration sat above
+        # production's registry high-water, so it was classified pending, nothing
+        # ran, and the run still read as a pass. A pending installation is
+        # legitimate and stays green; a green that reads as coverage is not, and
+        # the workflow's own header says a build that asserts nothing is not a
+        # build that passed.
+        #
+        # This runs the step's own shell, extracted from the workflow file rather
+        # than copied, in three shapes - the list is refused, everything is
+        # pending, something is due - and then removes the zero-due branch and
+        # requires the all-pending case to stop passing, so the fixture is shown
+        # to bite rather than assumed to. It reads no database: psql is stubbed.
+        run: python3 tool/test_production_invariants_workflow.py
       - name: Staging edge-function inventory checker
         # 2026-12-11: five of the eight repository functions were absent from
         # staging and nothing was red, because no job deployed or listed

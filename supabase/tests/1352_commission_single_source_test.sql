@@ -132,6 +132,13 @@ BEGIN
   UPDATE public.users SET region_id = gov1 WHERE id = du;
   INSERT INTO public.merchants(id, owner_user_id, name, status, type)
     VALUES (m1, mu, '1352 fixture merchant', 'active', 'restaurant');
+  -- 1449: this merchant has no coordinates, so the region a rate lookup receives from _merchant_region is
+  -- the country root, not the owner's dist. The region tier of _resolve_commission_rate is therefore
+  -- skipped here and the platform row answers - asserted rather than assumed, because the day someone gives
+  -- this fixture a pin the tier starts applying and this file would otherwise change meaning silently.
+  IF public._merchant_region(m1) IS DISTINCT FROM public._ops_scope_region(NULL) THEN
+    RAISE EXCEPTION '1352/1449: a shop with no coordinates must resolve the country root, got %', public._merchant_region(m1);
+  END IF;
   INSERT INTO public.drivers(id, user_id, full_name, is_active, is_verified, verification_status)
     VALUES (d1, du, '1352 fixture driver', true, true, 'verified');
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, payment_status,

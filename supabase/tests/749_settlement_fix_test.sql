@@ -109,9 +109,16 @@ VALUES (adc, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
 UPDATE public.users SET region_id=rg_cairo WHERE id IN (mu,du);
 UPDATE public.users SET region_id=rg_alex  WHERE id IN (mu2,dx);
 UPDATE public.users SET region_id=rg_v1    WHERE id=cu;
+-- 1449: a shop's region is resolved from the shop's own coordinates now, not from its owner's stored
+-- region. m1 and m2 stood at (0, 0) - empty ocean, no region - and were Cairo's and Alexandria's only
+-- because their owners were stored there. The two fixture regions get a boundary each in empty ocean and
+-- the shops stand inside them, so the file keeps meaning what it says without depending on real geography.
+INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+VALUES (rg_cairo, 2, ST_Multi(ST_MakeEnvelope(39.999, -30.001, 40.001, -29.999, 4326)), 'zz1449', 'zz1449-749-cairo'),
+       (rg_alex,  2, ST_Multi(ST_MakeEnvelope(40.999, -31.001, 41.001, -30.999, 4326)), 'zz1449', 'zz1449-749-alex');
 INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
-VALUES (m1,mu,'749 store 1','active',true,0,0,15),
-       (m2,mu2,'749 store 2','active',true,0,0,15);
+VALUES (m1,mu,'749 store 1','active',true,-30.0,40.0,15),
+       (m2,mu2,'749 store 2','active',true,-31.0,41.0,15);
 INSERT INTO public.drivers(id,user_id,full_name,is_active,is_verified,verification_status)
 VALUES (d1,du,'749 captain 1',true,true,'verified'),
        (d2,dx,'749 captain 2',true,true,'verified');
@@ -5667,8 +5674,12 @@ BEGIN
   INSERT INTO public.admin_region_assignments(admin_id, region_id, scope) VALUES (ad4, rg_cairo, 'descendants');
   INSERT INTO public.admin_permission_grants(admin_id, permission, region_id, granted_by)
   VALUES (ad4, 'FINANCIAL_SETTLEMENT_APPROVE', NULL, ow);
+  -- 1449: m3 stands inside rg_cairo's ocean boundary (drawn above, source zz1449-749-cairo), because the shop's
+  -- own point is what decides its authority region now. At (0, 0) it resolved the country root and ad4's rg_cairo
+  -- assignment stopped covering it, so owner_decide_settlement_request refused on the region before it ever
+  -- reached the self-approval guard this block exists to prove - the block was testing the wrong thing.
   INSERT INTO public.merchants(id,owner_user_id,name,status,is_open,latitude,longitude,delivery_fee)
-  VALUES (m3,ad4,'749 store 3','active',true,0,0,15);
+  VALUES (m3,ad4,'749 store 3','active',true,-30.0,40.0,15);
   INSERT INTO public.merchant_insurance_accounts(merchant_id, balance) VALUES (m3, 200)
     ON CONFLICT (merchant_id) DO UPDATE SET balance = 200;
 

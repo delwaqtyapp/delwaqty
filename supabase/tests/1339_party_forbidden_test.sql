@@ -51,6 +51,12 @@ DECLARE
 BEGIN
   INSERT INTO public.regions(id, code, type, name_ar)
     VALUES (rgA, 'TEST-1339-PARTY', 'governorate', 'منطقة الطرف');
+  -- 1449: a shop's region is resolved from the shop's own coordinates now, not its owner's stored region, so the
+  -- fixture region needs a boundary and the shop needs to stand inside it. The box is in empty ocean
+  -- rather than over Egypt so no boundary from the real geo data can win the tie (1383's idiom).
+  INSERT INTO public.geo_admin_boundaries(region_id, level, geometry, source, source_ref)
+    VALUES (rgA, 2, ST_Multi(ST_MakeEnvelope(42.999, -33.001, 43.001, -32.999, 4326)),
+            'zz1449', 'zz1449-1339p');
   INSERT INTO auth.users(id,email) SELECT x, x::text||'@example.invalid'
     FROM unnest(ARRAY[ow,moA,adD,adO,adU,du2,cu]) x;
   INSERT INTO public.users(id,email,role,full_name,phone,region_id)
@@ -77,8 +83,8 @@ BEGIN
 
   INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,
                                latitude, longitude)
-    VALUES (mA, moA, '1339 party shop A', 'active', true, 20, 20, 30.00000000, 31.00000000),
-           (mB, adO, '1339 party shop B', 'active', true, 20, 20, 30.00000000, 31.00000000);
+    VALUES (mA, moA, '1339 party shop A', 'active', true, 20, 20, -33.00000000, 43.00000000),
+           (mB, adO, '1339 party shop B', 'active', true, 20, 20, -33.00000000, 43.00000000);
   INSERT INTO public.drivers(id, user_id, full_name, status, is_verified, is_active,
                              accepts_deliveries, service_types, max_delivery_distance_km,
                              max_weight_kg, current_latitude, current_longitude, location_updated_at)

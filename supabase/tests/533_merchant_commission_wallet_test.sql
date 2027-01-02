@@ -185,6 +185,13 @@ BEGIN
   IF (public._merchant_lock_state(m2)->>'state') <> 'locked' THEN RAISE EXCEPTION 'cap did not lock'; END IF;
   -- per-region limit override and settings access
   INSERT INTO public.regions(id,code,type,name_ar,name_en) VALUES (rg, rg::text, 'area', 'Fixture', 'Fixture');
+  -- 1449: m2 has no coordinates, so its AUTHORITY region is the country root, not the owner's stored rg.
+  -- _mwallet_limits still reads users.region_id (it is a limit resolver, not an authority gate), which is
+  -- why the per-region override below still finds rg - the two resolvers answer different questions on
+  -- purpose, and this assertion is what keeps that difference visible instead of accidental.
+  IF public._merchant_region(m2) IS DISTINCT FROM public._ops_scope_region(NULL) THEN
+    RAISE EXCEPTION '533/1449: a shop with no coordinates must resolve the country root, got %', public._merchant_region(m2);
+  END IF;
   UPDATE public.users SET region_id = rg WHERE id = mo2;
   PERFORM set_config('request.jwt.claim.sub', mo2::text, true); PERFORM set_config('role','authenticated',true);
   BEGIN PERFORM public.owner_set_wallet_limits(rg, 24, 900); RAISE EXCEPTION 'merchant set limits';

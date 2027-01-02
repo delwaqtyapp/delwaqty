@@ -110,6 +110,12 @@ BEGIN
 
   INSERT INTO public.merchants(id, owner_user_id, name, type, status)
     VALUES (mA, moA, '1411 merchant', 'food', 'active');
+  -- 1449: mA has no coordinates, so its authority region is the country root - which is what makes adA's
+  -- rgRoot assignment the country case and adB's rgB assignment the out-of-region case. Asserted, not
+  -- inherited from the fixture's geography, so the two admins keep meaning what the test says they mean.
+  IF public._merchant_region(mA) IS DISTINCT FROM public._ops_scope_region(NULL) THEN
+    RAISE EXCEPTION '1411/1449: a shop with no coordinates must resolve the country root, got %', public._merchant_region(mA);
+  END IF;
   INSERT INTO public.drivers(id, user_id, full_name, phone)
     VALUES (dr, du, '1411 driver', '+201094100002');
   INSERT INTO public.orders(id, user_id, merchant_id, driver_id, status, subtotal, total_amount)

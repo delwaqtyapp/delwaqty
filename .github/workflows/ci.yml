@@ -726,27 +726,45 @@ jobs:
             # apostrophe closes the argument early and the whole step becomes a syntax error - exit 2,
             # no output, no annotation. Measured on this very step at e11d5caf.
             if [ -f docs/MIGRATION_NUMBERS.md ]; then
-              set +e
-              python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD > /tmp/check_ledger.out 2>&1
-              rc=$?
-              set -e
-              cat /tmp/check_ledger.out
-              if [ "$rc" -ne 0 ]; then
-                # Annotations first. The summary below is for a human reading the run page, not for an
-                # agent - a step summary never reaches the API - so the annotations are the channel that
-                # matters, and a failed append must not take them with it.
+              run_ledger() {
+                set +e
+                python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD --summary > /tmp/check_ledger.out 2>&1
+                rc=$?
+                set -e
+                cat /tmp/check_ledger.out
+              }
+              run_ledger
+              # THE SECOND PASS. A CI checkout is shallow, so a run that cannot see the refs the ledger
+              # names exits 3 and has just printed every one of them. The tool fetches those at depth 1,
+              # filtered against the remote because one deleted branch aborts a fetch outright, and then
+              # this runs it once more. ONE retry, never a loop: a step that fetches until it succeeds is
+              # a step that can hang a PR, and a second 3 falls through to the warning below.
+              if [ "$rc" -eq 3 ]; then
+                set +e
+                python3 tool/check_ledger.py --ledger docs/MIGRATION_NUMBERS.md --tree-ref HEAD --fetch-unchecked > /tmp/check_ledger.fetch 2>&1
+                set -e
+                cat /tmp/check_ledger.fetch
+                run_ledger
+              fi
+              # THE SUMMARY, IN EVERY BRANCH. It used to be written only when the step failed, and it
+              # tailed 20 lines instead of stating a count - so an rc-0 run that could not look at 220
+              # rows wrote nothing at all. The checker prints the block itself, and this appends it
+              # whatever rc says. A failed append must not take the annotations with it.
+              awk "/^### check_ledger:/{s=1} s" /tmp/check_ledger.out >> "$GITHUB_STEP_SUMMARY" || true
+              if [ "$rc" -eq 3 ]; then
+                # STILL INCOMPLETE AFTER ONE FETCH. Not a disagreement: a row whose refs this run could
+                # not read is not reported as wrong, and a ref that no longer exists cannot be fetched by
+                # anybody. The run stays green and says so here and in the summary.
+                echo "::warning::check_ledger found no disagreement, but this checkout still could not see every ref after one targeted fetch, so the run does not cover every row. The count and every unchecked row are in the step summary."
+              elif [ "$rc" -ne 0 ]; then
                 awk "/FINDINGS:/{f=1} f" /tmp/check_ledger.out > /tmp/check_ledger.findings
                 head -n 10 /tmp/check_ledger.findings > /tmp/check_ledger.top
                 while IFS= read -r line; do
                   echo "::error::$line"
                 done < /tmp/check_ledger.top
-                {
-                  echo "### check_ledger exited $rc: the ledger disagrees with the tree at HEAD"
-                  echo ""
-                  echo "The last 20 lines from the checker:"
-                  echo ""
-                  tail -n 20 /tmp/check_ledger.out
-                } >> "$GITHUB_STEP_SUMMARY" || true
+                if [ ! -s /tmp/check_ledger.findings ]; then
+                  echo "::error::check_ledger exited $rc without a FINDINGS block: it could not answer, and the last line of its output is above"
+                fi
                 exit "$rc"
               fi
             else

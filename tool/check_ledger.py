@@ -84,8 +84,12 @@ def tree_facts(root, ref):
     numbered = [(f, number(f)) for f in files if number(f) is not None]
     # Production's registry high-water, defaulted here because the gate must derive the same mark the
     # document states. 1406 was the value from the 2026-12-22 read; the read-only session of 2026-12-26
-    # found 1422 over 731 rows, so the default moved with the measurement. LEDGER_HIGH_WATER still overrides.
-    high_water = int(os.environ.get('LEDGER_HIGH_WATER', '1422'))
+    # found 1434 over 736 rows at the 2027-01-02 09:00 EET read, so the default moved with the measurement again.
+    # LEDGER_HIGH_WATER still overrides, and a run that needs a different mark should set it rather than edit this
+    # line: the constant is the one figure here that comes from a live read, and a stale one makes the ledger agree
+    # with itself while production has moved on. That is the blind spot this line has, and making it a read rather
+    # than a constant is its own change.
+    high_water = int(os.environ.get('LEDGER_HIGH_WATER', '1434'))
     at_or_below = [(f, n) for f, n in numbered if n <= high_water]
     below_no_baseline = [(f, n) for f, n in at_or_below if not f.startswith('000_baseline')]
     scan_population = [(f, n) for f, n in at_or_below if re.match(r'^\d+_', f)]
@@ -638,7 +642,7 @@ def compare(text, stated, facts, tree_ref='origin/master'):
     check('THE LINE: its count vs the numbers it lists (internal, not the tree)',
           stated['above_n'], len(stated['above_list']), 'the numbers listed in that sentence')
     check('THE LINE: the high-water it names', stated['above_hw'], facts['high_water'],
-          'the high-water this run was given (LEDGER_HIGH_WATER, default 1422)')
+          'the high-water this run was given (LEDGER_HIGH_WATER, default 1434)')
     if stated['above_list'] != facts['above_high_water']:
         findings.append('THE LINE lists %s above the high-water; the tree has %s'
                         % (stated['above_list'], facts['above_high_water']))
@@ -964,6 +968,9 @@ EXEMPT = (
     ('- **906** `906_references_trigger_client_surface.sql`', 'a production registry read: no row for 906'),
     ('- **1236** `1236_references_trigger_client_surface.sql`', 'a production registry read: no row for 1236'),
     ('**THE THREE NUMBERS THAT PARAGRAPH NAMES: 851, 906 AND 1236.**', 'names the three the reads found'),
+    ('is the earlier read, the one whose figure this line carried until today',
+     'a production read of 2026-12-26 09:15 EET, dated in its own sentence: the header names the drift as this older '
+     'read against the 2027-01-02 one, so its 731 and 1422 are history rather than live figures'),
 )
 
 HISTORY = (

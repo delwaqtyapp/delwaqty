@@ -197,11 +197,15 @@ namespace Delwaqty.Pos.Wpf.Smoke
             var requestLabel = win.FindName("RequestLabel") as TextBlock;
             var requestBorder = win.FindName("RequestBorder") as Border;
             var requestBox = win.FindName("RequestBox") as TextBox;
+            // 1448: the merchant's phone. The window refuses to create anything without it, so a
+            // harness that does not know the control exists goes green with it clipped, mis-sized or
+            // absent - and a guard that cannot see a control reads as coverage of it.
+            var ownerPhone = win.FindName("OwnerPhoneBox") as TextBox;
             var message = win.FindName("MessageText") as TextBlock;
             var create = win.FindName("CreateButton") as Button;
             var later = win.FindName("LaterButton") as Button;
             if (nameBox == null || typeBox == null || requestLabel == null || requestBorder == null ||
-                requestBox == null || message == null || create == null || later == null)
+                requestBox == null || ownerPhone == null || message == null || create == null || later == null)
             {
                 problems.Add("the create-shop window is missing one of its named controls");
                 win.Close();
@@ -217,12 +221,27 @@ namespace Delwaqty.Pos.Wpf.Smoke
             Walk(win, texts);
             Expect(texts, "اسم متجرك إيه؟", "the create-shop title", problems);
             Expect(texts, "إنشاء المتجر", "the create button", problems);
+            Expect(texts, "رقم موبايل التاجر", "the merchant-phone label", problems);
             var hiddenHeight = win.ActualHeight;
             if (!Inside(win, create)) problems.Add("the create button is clipped with the request field hidden");
             if (!Inside(win, later)) problems.Add("the later button is clipped with the request field hidden");
+            if (!Inside(win, ownerPhone)) problems.Add("the merchant-phone box is clipped with the request field hidden");
             var hiddenShot = Path.Combine(outDir, "create-shop-window-field-hidden.png");
             Save(win, hiddenShot);
             Console.WriteLine("screenshot: " + hiddenShot + " (" + new FileInfo(hiddenShot).Length + " bytes)");
+
+            // The required-phone branch, driven through the real click handler rather than faked: an
+            // empty number must be refused in the message line and must not reach the network. The
+            // handler returns before its first await when the box is empty, so this is safe offline.
+            nameBox.Text = "محل تجريبي";
+            ownerPhone.Text = "";
+            create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            win.UpdateLayout();
+            Pump();
+            if (!(message.Text ?? "").Contains("اكتب رقم موبايل التاجر"))
+                problems.Add("an empty merchant phone was not refused in the message line: [" +
+                    (message.Text ?? "") + "]");
 
             // State 2: "حاجة تانية" chosen through the real selection handler,
             // then the success state Create_Click leaves behind.
@@ -263,6 +282,8 @@ namespace Delwaqty.Pos.Wpf.Smoke
                     hiddenHeight + " -> " + win.ActualHeight + ")");
             if (!Inside(win, create))
                 problems.Add("the create button is clipped with the request field and success message showing");
+            if (!Inside(win, ownerPhone))
+                problems.Add("the merchant-phone box is clipped with the request field and success message showing");
             var successShot = Path.Combine(outDir, "create-shop-window-request-success.png");
             Save(win, successShot);
             Console.WriteLine("screenshot: " + successShot + " (" + new FileInfo(successShot).Length + " bytes)");

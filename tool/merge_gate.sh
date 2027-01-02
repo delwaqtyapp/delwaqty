@@ -1337,10 +1337,49 @@ assert_gate_anchoring() { # <merge-gate.yml> <merge_gate.sh> -> 0 when the gate 
   # without ever spelling POST - so matching only -X/--method would have missed the easiest way to
   # write one. THE LIMIT THAT REMAINS, and it is a limit rather than an oversight: a producer whose
   # method is decided behind a helper script, a shell variable or a loop over a list is not on the
-  # line that names check-runs, and this rule cannot see it. That is why it is a guard against the
+  # line that names check-runs - even after continuations are joined, because the method is not on
+  # that line at all - and this rule cannot see it. That is why it is a guard against the
   # ordinary way of writing a row and not a proof that nothing writes one.
-  WRITE_FLAG='(^|[[:space:]])(-X[[:space:]]*(POST|PATCH|PUT)|--method[[:space:]]+(POST|PATCH|PUT)|--input|--data|--data-raw|--data-binary|--field|--raw-field|-d|-F|-f)([[:space:]]|=|@|$)'
-  apiwrite=$(sed 's/#.*//' "$wf" | grep -nE "check-runs.*${WRITE_FLAG}|${WRITE_FLAG}.*check-runs")
+  # EVERY SPELLING OF A WRITE, DECIDED PER PROGRAM, because the same letter means different things
+  # in different tools: gh's -f/--field forces a POST, while curl's -f is --fail and is how a read is
+  # written. On 2027-01-02 three lanes each ran this rule against a list and each found a different
+  # hole - curl's --request, gh's --method=, a backslash continuation, curl --json, wget --post-file,
+  # --post-data - which is what a rule written from memory rather than from an enumeration does. THE
+  # FIXTURE LIST IN THE SELF-TEST IS THE DELIVERABLE: every spelling below has a case there, in both
+  # directions, and a spelling added without a case - or a case the rule does not satisfy - fails the
+  # suite. Enumerate first, then change the pattern.
+  #
+  # gh api: an explicit method, --input, or a field flag (gh forces POST for -f/-F/--raw-field).
+  GH_WRITE='(-X[[:space:]]*|--method[[:space:]=]+)(POST|PATCH|PUT)|--input([[:space:]=]|$)|(^|[[:space:]])(-f|-F|--field|--raw-field)([[:space:]=]|$)'
+  # curl: an explicit method in either spelling, or a body/upload flag that sets one. -f is NOT in
+  # this list: in curl it is --fail, and `curl -fsS .../check-runs` is a read.
+  CURL_WRITE='(-X[[:space:]]*|--request[[:space:]=]+)(POST|PATCH|PUT)|(^|[[:space:]])(-d|-F|-T|--data|--data-raw|--data-binary|--data-urlencode|--json|--form|--upload-file)([[:space:]=@]|$)'
+  # wget: its body flags set the method themselves.
+  WGET_WRITE='--post-data|--post-file|--body-data|--method[[:space:]=]+(POST|PATCH|PUT)'
+  # httpie spells the method as the first argument.
+  HTTPIE_WRITE='(^|[[:space:]])(POST|PATCH|PUT)([[:space:]]|$)'
+  # anything else naming check-runs with a method or body flag is refused rather than trusted: a tool
+  # this rule has never seen is not evidence of a read.
+  OTHER_WRITE='(-X[[:space:]]*|--method[[:space:]=]+|--request[[:space:]=]+)(POST|PATCH|PUT)|--input([[:space:]=]|$)|--post-data|--post-file|--body-data'
+  # THE LIMIT THAT REMAINS, and it is a limit rather than an oversight: a producer whose method is
+  # decided behind a helper script, a shell variable or a loop over a list is not on the line that
+  # names check-runs - even after continuations are joined, because the method is not on that line at
+  # all - and this rule cannot see it. That is why it is a guard against the ordinary way of writing
+  # a row and not a proof that nothing writes one.
+  apiwrite=$(sed 's/#.*//' "$wf" | awk '{ while (sub(/\\$/, "")) { if ((getline nxt) > 0) $0 = $0 nxt; else break } print }' | grep -n 'check-runs' | while IFS= read -r ln; do
+      text=${ln#*:}
+      case "$text" in
+        *curl*)   pat=$CURL_WRITE ;;
+        *wget*)   pat=$WGET_WRITE ;;
+        *gh*)     pat=$GH_WRITE ;;
+        *http*)   pat=$HTTPIE_WRITE ;;
+        *)        pat=$OTHER_WRITE ;;
+      esac
+      # -e, always: WGET_WRITE begins with a dash, and a pattern passed as an option is not a
+      # pattern at all - grep exits with a usage error, the pipeline says "not a write", and the
+      # rule silently anchors every wget body. Caught by the fixture probe, not by reading it.
+      printf '%s\n' "$text" | grep -qE -e "$pat" && printf '%s\n' "$ln"
+    done)
   if [ -n "$apiwrite" ]; then
     echo "REFUSED: $wf writes a check run through the API ($(printf '%s' "$apiwrite" | head -1 | sed 's/^[[:space:]]*//')). The required check is the job's own conclusion, and a second producer leaves two rows with one name"; bad=1
   fi
@@ -2361,6 +2400,58 @@ PRODUCED BY: |" 2)" \
   anchor_case "zaj a job that writes a check run through the API is refused, whoever it is" 1 "$tmp/wf_apiwriter.yml" "$GS"
   awk '/^  verdict-report-on-comment:/{print "  context-viewer:"; print "    name: context-viewer"; print "    runs-on: ubuntu-latest"; print "    steps: [{run: \"gh api repos/x/commits/$SHA/check-runs\"}]"} {print}' "$GW" > "$tmp/wf_apiread.yml"
   anchor_case "zak a job that only READS check runs is anchored, because a read cannot produce a row" 0 "$tmp/wf_apiread.yml" "$GS"
+
+  # THE FIXTURE LIST: every way a line can name check-runs and write a row, and the reads that must
+  # stay anchored. Format is <expected rc>|<label>|<command>. This list is the deliverable - the rule
+  # above exists to satisfy it, not the other way round.
+  local FIXSHA=1111111111111111111111111111111111111111
+  local -a apifixtures=(
+    "1|gh -X POST|gh api -X POST repos/x/check-runs"
+    "1|gh -XPOST attached|gh api -XPOST repos/x/check-runs"
+    "1|gh --method space|gh api --method POST repos/x/check-runs"
+    "1|gh --method equals|gh api --method=POST repos/x/check-runs"
+    "1|gh --input|gh api --input body.json repos/x/check-runs"
+    "1|gh -f|gh api repos/x/check-runs -f name=x"
+    "1|gh -F|gh api repos/x/check-runs -F name=x"
+    "1|gh --field|gh api repos/x/check-runs --field name=x"
+    "1|gh --raw-field|gh api repos/x/check-runs --raw-field name=x"
+    "1|gh -f on a read endpoint|gh api repos/x/commits/$FIXSHA/check-runs -f per_page=1"
+    "1|curl --request|curl -sS --request POST https://api.github.com/repos/x/check-runs"
+    "1|curl --request equals|curl -sS --request=POST https://api.github.com/repos/x/check-runs"
+    "1|curl -d|curl -sS -d '{}' https://api.github.com/repos/x/check-runs"
+    "1|curl -d@file|curl -sS -d@body.json https://api.github.com/repos/x/check-runs"
+    "1|curl --json|curl -sS --json @body.json https://api.github.com/repos/x/check-runs"
+    "1|curl --data-raw|curl -sS --data-raw '{}' https://api.github.com/repos/x/check-runs"
+    "1|curl --form|curl -sS --form name=value https://api.github.com/repos/x/check-runs"
+    "1|curl -F|curl -sS -F name=value https://api.github.com/repos/x/check-runs"
+    "1|curl -T|curl -sS -T body.json https://api.github.com/repos/x/check-runs"
+    "1|curl --upload-file|curl -sS --upload-file body.json https://api.github.com/repos/x/check-runs"
+    "1|wget --post-file|wget -q --post-file=body.json -O- https://api.github.com/repos/x/check-runs"
+    "1|wget --post-data|wget -q --post-data={} -O- https://api.github.com/repos/x/check-runs"
+    "1|wget --method|wget -q --method=POST -O- https://api.github.com/repos/x/check-runs"
+    "1|httpie|http POST https://api.github.com/repos/x/check-runs name=x"
+    "1|continuation|$(printf 'gh api \\
+            -X POST \\
+            repos/x/check-runs')"
+    "0|gh read|gh api repos/x/commits/$FIXSHA/check-runs"
+    "0|gh read with --jq|gh api repos/x/commits/$FIXSHA/check-runs --jq '.check_runs[].name'"
+    "0|curl read with -f|curl -fsS https://api.github.com/repos/x/commits/$FIXSHA/check-runs"
+  )
+  local fx=0 entry want label cmd
+  for entry in "${apifixtures[@]}"; do
+    fx=$((fx+1))
+    want=${entry%%|*}; label=${entry#*|}; label=${label%%|*}; cmd=${entry#*|*|}
+    {
+      echo "  api-fixture-$fx:"
+      echo "    name: api-fixture-$fx"
+      echo "    runs-on: ubuntu-latest"
+      echo "    steps:"
+      echo "      - run: |"
+      printf '%s\n' "$cmd" | sed 's/^/          /'
+    } > "$tmp/wf_fixture$fx.yml"
+    awk -v f="$tmp/wf_fixture$fx.yml" '/^  verdict-report-on-comment:/{while ((getline l < f) > 0) print l} {print}' "$GW" > "$tmp/wf_fixturejob$fx.yml"
+    anchor_case "zapi$fx $label is $([ "$want" = 1 ] && echo refused || echo anchored)" "$want" "$tmp/wf_fixturejob$fx.yml" "$GS"
+  done
   cp "$GS" "$tmp/script_env.sh"; printf 'LANE_LIST="${LANES_FILE:-$LANE_LIST}"\n' >> "$tmp/script_env.sh"
   anchor_case "zaf a registry path taken from the environment is refused" 1 "$GW" "$tmp/script_env.sh"
   sed 's|pwd)/lanes.txt"|pwd)/../lanes.txt"|' "$GS" > "$tmp/script_rel.sh"

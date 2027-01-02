@@ -37,6 +37,7 @@ DECLARE
   mA  uuid := gen_random_uuid();   -- the shop whose coordinates are in A
   o   uuid := gen_random_uuid();
   o2  uuid := gen_random_uuid();
+  oA  uuid := gen_random_uuid();
   p_waive uuid := gen_random_uuid();
   p_settle uuid := gen_random_uuid();
   p_outside uuid := gen_random_uuid();
@@ -224,5 +225,32 @@ BEGIN
                       WHERE n.nspname = 'public'
                         AND p.prosrc ~ '(^|[^A-Za-z0-9_])_merchant_owner_region\('),
     '1449: something calls _merchant_owner_region - the owner''s region is not an authority answer';
+  -- ── 8. admin_settle_customer_refund_from_merchant_insurance: the door that gates through a resolver ────────
+  -- adC is the country admin whose grant is scoped to B. It passes the door's country-admin check on both calls,
+  -- so only the shop's region decides - and the door RAISES FORBIDDEN rather than returning it, so the refusal
+  -- is caught and anything that is not FORBIDDEN is re-raised.
+  -- This section is what replaced a text assertion in the migration's postcheck: the door's body already named
+  -- _749_order_merchant_region before 1449, so a token check there was green on a tree without the fix. What
+  -- changed is the ANSWER the resolver gives, and that can only be asserted by calling the door.
+  INSERT INTO public.orders(id, user_id, merchant_id, merchant_name, driver_id, status,
+                            payment_status, payment_method, subtotal, delivery_fee, total_amount)
+    VALUES (oA, cu, mA, '1449 shop in A', dr, 'delivered', 'pending', 'cash', 100, 20, 120);
+
+  PERFORM set_config('request.jwt.claim.sub', adC::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  BEGIN
+    v := public.admin_settle_customer_refund_from_merchant_insurance(oA, 10, 'shop in A, grant in B');
+    RAISE EXCEPTION '1449: the refund door must refuse an order whose shop is in A, it answered %', v::text;
+  EXCEPTION WHEN OTHERS THEN
+    IF SQLERRM <> 'FORBIDDEN' THEN RAISE; END IF;
+  END;
+  PERFORM set_config('role', 'none', true);
+
+  PERFORM set_config('request.jwt.claim.sub', adC::text, true);
+  PERFORM set_config('role', 'authenticated', true);
+  v := public.admin_settle_customer_refund_from_merchant_insurance(o, 10, 'shop in B, grant in B');
+  PERFORM set_config('role', 'none', true);
+  ASSERT v IS NOT NULL,
+    '1449: the refund door must let a grant in the shop''s region past the gate - it raised instead';
 END $t$;
 ROLLBACK;

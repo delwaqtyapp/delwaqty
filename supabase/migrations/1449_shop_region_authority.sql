@@ -299,16 +299,15 @@ BEGIN
     END IF;
   END LOOP;
 
-  -- The one money door that gates through a resolver rather than calling the helper itself.
-  IF to_regprocedure('public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)') IS NULL THEN
-    RAISE EXCEPTION '1449 postcheck: admin_settle_customer_refund_from_merchant_insurance is missing';
-  END IF;
-  SELECT prosrc INTO v_src
-    FROM pg_proc
-   WHERE oid = 'public.admin_settle_customer_refund_from_merchant_insurance(uuid,numeric,text)'::regprocedure;
-  IF position('_749_order_merchant_region(' IN v_src) = 0 THEN
-    RAISE EXCEPTION '1449 postcheck: admin_settle_customer_refund_from_merchant_insurance no longer gates through _749_order_merchant_region';
-  END IF;
+  -- The one money door that gates through a resolver rather than calling the helper itself:
+  -- admin_settle_customer_refund_from_merchant_insurance (1234:117) asks _749_order_merchant_region and then
+  -- has_permission against the answer. IT HAS NO TEXTUAL ASSERTION HERE ON PURPOSE. Its body already carried
+  -- that token before this migration, so a postcheck for it would be green on a tree without 1449 - an
+  -- assertion that cannot fail, which is worse than none because it reads as coverage. What this change does to
+  -- that door is behavioural: the resolver now answers the shop's region instead of the owner's. That is
+  -- asserted where it can actually fail - the delegation line above, which is red without this file - and in
+  -- supabase/tests/1449_shop_region_authority_test.sql section 8, which calls the door as a country admin whose
+  -- grant is scoped to the shop's region and then to the other one.
 
   -- NOBODY READS THE OWNER. This is the derived form of "the owner's region is not an authority answer": the only
   -- place the owner resolver may appear in the database is its own definition, which does not name itself. A later

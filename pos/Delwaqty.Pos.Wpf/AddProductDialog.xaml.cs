@@ -48,12 +48,28 @@ namespace Delwaqty.Pos.Wpf
             if (stockText.Length == 0) stock = null;
             else
             {
-                int typed;
-                if (!int.TryParse(stockText, out typed) || typed < 0)
+                // Read the way the price is read: invariant, dot-decimal, no group separator. An
+                // int parse here was the last place the till could not accept 2.5 kg while the
+                // import and the count box already carried three decimals.
+                decimal typed;
+                if (!MoneyText.TryParse(stockText, out typed) || typed < 0)
                 {
                     MessageBox.Show(this,
-                        "خانة الرصيد فيها \"" + stockText + "\" وده مش عدد. اكتب رقم صفر أو أكتر، " +
+                        "خانة الرصيد فيها \"" + stockText + "\" وده مش عدد. اكتب رقم صفر أو أكتر " +
+                        "(الكسر مسموح لو الوحدة كيلو أو جرام أو لتر، مثال: 2.5)، " +
                         "أو سيبها فاضية لو الصنف ده مش بتتبع مخزونه.",
+                        "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                // A fraction on a unit that counts whole things is refused here, by the same rule
+                // the publish path and the import use - one rule, three doors, so they cannot
+                // disagree about the same shelf.
+                var pickedUnit = UnitValue();
+                if (typed != decimal.Truncate(typed) && !ProductCreator.IsMeasuredUnit(pickedUnit))
+                {
+                    MessageBox.Show(this,
+                        "الوحدة اللي اخترتها (" + UnitLabel(pickedUnit) + ") بتتسجل أعداد صحيحة بس، " +
+                        "والرصيد اللي كتبته فيه كسر. اكتب عدد صحيح، أو اختار كيلو أو جرام أو لتر.",
                         "إضافة صنف", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
@@ -72,7 +88,7 @@ namespace Delwaqty.Pos.Wpf
                 }
                 CreatedProductId = await _creator.CreateAsync(_cache,
                     NameEnBox.Text, NameArBox.Text, price, stock, BarcodeBox.Text,
-                    declaredMedicine: MedicineCheck.IsChecked == true);
+                    declaredMedicine: MedicineCheck.IsChecked == true, unit: UnitValue());
                 DialogResult = true;
                 Close();
             }
@@ -80,6 +96,26 @@ namespace Delwaqty.Pos.Wpf
             {
                 MessageBox.Show(this, Explain(ex), "إضافة صنف",
                     MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        /// <summary>The unit the merchant picked. The list is RetailProduct.KnownUnits, in the order
+        /// the platform knows them, so the value sent is one the server accepts.</summary>
+        private string UnitValue()
+        {
+            var item = UnitBox.SelectedItem as System.Windows.Controls.ComboBoxItem;
+            return item == null || item.Tag == null ? "piece" : item.Tag.ToString();
+        }
+
+        private static string UnitLabel(string unit)
+        {
+            switch (unit)
+            {
+                case "kg": return "كيلو";
+                case "g": return "جرام";
+                case "litre": return "لتر";
+                case "pack": return "عبوة";
+                default: return "قطعة";
             }
         }
 

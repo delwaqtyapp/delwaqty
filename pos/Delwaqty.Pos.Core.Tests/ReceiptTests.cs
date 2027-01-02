@@ -37,6 +37,66 @@ namespace Delwaqty.Pos.Core.Tests
         }
 
         [Fact]
+        public void A_Weight_Line_Prints_Its_Unit_And_A_Counted_Line_Does_Not()
+        {
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "لحمة بقري", Qty = 0.75m, UnitPrice = 340m, IsWeightBased = true, Unit = "kg" });
+            s.AddLine(new SaleLine { Name = "خبز بلدي", Qty = 2, UnitPrice = 6m });
+            s.AddPayment("cash", s.Total);
+            s.Close();
+            var text = ReceiptBuilder.Build(Ctx(), s);
+
+            // The weight line: 0.75 كجم × 340 = 255, and the unit is on the slip because "0.75"
+            // alone reads as three quarters of a piece to the customer holding it.
+            Assert.Contains("0.75 كجم", text);
+            Assert.Contains("255", text);
+
+            // The counted line keeps the shape it always had: a bare number, no label. This is the
+            // regression the change could have caused - a receipt that labels every line is a
+            // receipt a merchant has to re-learn at the counter.
+            var lines = text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Contains("خبز بلدي") && i + 1 < lines.Length)
+                {
+                    Assert.DoesNotContain("كجم", lines[i + 1]);
+                    Assert.Contains("12", lines[i + 1]);   // 2 x 6, the line total
+                    break;
+                }
+            }
+            // And exactly one line carries the label.
+            Assert.Equal(1, text.Split(new[] { "كجم" }, StringSplitOptions.None).Length - 1);
+        }
+
+        [Fact]
+        public void A_Litre_Line_Says_Litre_And_A_Piece_Line_Says_Nothing()
+        {
+            // The reason the line carries its own unit: the till marks a line weight-based when the
+            // quantity is fractional, so without a unit a half-litre of oil printed كجم. The unit the
+            // product states wins, whatever the quantity looks like.
+            var s = new SaleBuilder();
+            s.AddLine(new SaleLine { Name = "زيت عافية", Qty = 0.5m, UnitPrice = 68m, IsWeightBased = true, Unit = "litre" });
+            s.AddLine(new SaleLine { Name = "شاي", Qty = 2, UnitPrice = 55m, Unit = "piece" });
+            s.AddPayment("cash", s.Total);
+            s.Close();
+            var text = ReceiptBuilder.Build(Ctx(), s);
+            Assert.Contains("0.5 لتر", text);
+            Assert.DoesNotContain("كجم", text);
+            // A piece line prints a bare number even though its unit is known: a receipt that labels
+            // every line is a receipt the merchant has to re-learn at the counter.
+            var lines = text.Split('\n');
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (lines[i].Contains("شاي") && i + 1 < lines.Length)
+                {
+                    Assert.DoesNotContain("قطعة", lines[i + 1]);
+                    Assert.Contains("110", lines[i + 1]);
+                    break;
+                }
+            }
+        }
+
+        [Fact]
         public void Receipt_Names_A_Rejected_Transfer_Reference()
         {
             var s = new SaleBuilder();

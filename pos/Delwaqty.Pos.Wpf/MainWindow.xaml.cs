@@ -46,6 +46,8 @@ namespace Delwaqty.Pos.Wpf
             /// cannot see, and the brand-named item whose Arabic display
             /// name is generic, are both refused at the till too.</summary>
             public bool IsMedicine;
+            /// <summary>The product's selling unit, carried so the sale line and the slip can name it.</summary>
+            public string Unit;
         }
 
         private readonly ActivationService _activation;
@@ -360,6 +362,7 @@ namespace Delwaqty.Pos.Wpf
                     Barcode = h.Product.Barcode,
                     Price = h.Product.Price,
                     IsMedicine = ProductCreator.IsMedicineProduct(h.Product),
+                    Unit = h.Product.Unit,
                 });
             }
             return rows;
@@ -396,6 +399,7 @@ namespace Delwaqty.Pos.Wpf
                 Qty = 1,
                 UnitPrice = row.Price,
                 DeclaredMedicine = row.IsMedicine,
+                Unit = row.Unit,
             };
             try
             {

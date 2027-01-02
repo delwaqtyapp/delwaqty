@@ -73,8 +73,14 @@ namespace Delwaqty.Pos.Core.Sales
         /// to sell, so a caller with no count must not be made to invent one.
         /// </remarks>
         public async Task<string> CreateAsync(RetailCatalogCache cache, string name, string nameAr,
-            decimal price, decimal? stock, string barcode, bool declaredMedicine = false)
+            decimal price, decimal? stock, string barcode, bool declaredMedicine = false,
+            string unit = null)
         {
+            // Resolved once: the body, the local branch and the cached row all carry this same value.
+            // Caching the row without it was the two-doors defect one level down - the POST said litre,
+            // the till's own copy said nothing, and the slip fell back to the kilo label until the next
+            // pull overwrote the row.
+            var unitValue = string.IsNullOrWhiteSpace(unit) ? "piece" : unit.Trim().ToLowerInvariant();
             // A medicine never enters the catalogue as a generic product.
             // A licensed pharmacy enters it as medicine, flagged, and the
             // server trigger holds the same line.
@@ -96,6 +102,10 @@ namespace Delwaqty.Pos.Core.Sales
                 // did to a stock_quantity that is still an integer column; a fractional count
                 // (a numeric column, once it is one) goes as the number it is. Null stays null.
                 ["stock_quantity"] = StockJson(stock),
+                // The unit the merchant picked, or the column default. Without this the catalogue
+                // door could only ever create pieces, so a shop that sells by weight had to import
+                // its catalogue to say so - the two doors disagreeing again, one level down.
+                ["unit"] = unitValue,
                 ["barcode"] = CanonicalBarcode(barcode),
                 ["is_available"] = true,
                 ["is_medicine"] = isMedicine,
@@ -117,6 +127,7 @@ namespace Delwaqty.Pos.Core.Sales
                         Price = price,
                         Stock = stock,
                         Barcode = CanonicalBarcode(barcode),
+                        Unit = unitValue,
                         IsMedicine = isMedicine,
                     });
                 }
@@ -143,6 +154,7 @@ namespace Delwaqty.Pos.Core.Sales
                     Price = price,
                     Stock = stock,
                     Barcode = CanonicalBarcode(barcode),
+                    Unit = unitValue,
                     IsMedicine = isMedicine,
                 });
             }
@@ -241,14 +253,25 @@ namespace Delwaqty.Pos.Core.Sales
                 throw new PublishRefusalException(
                     "مخزون الصنف سالب (" + Num(product.Stock.Value) + ") — " +
                     "عدّل كمية المخزون لرقم صفر أو أكتر.");
-            if (product.Stock.HasValue && product.Stock.Value > int.MaxValue)
+            // products.stock_quantity is numeric(12,3) since 1423: three decimals, and the whole part
+            // has nine digits. A bigger figure is refused by the server with no word reaching the
+            // merchant, so it is refused here by name.
+            if (product.Stock.HasValue && product.Stock.Value > 999999999.999m)
                 throw new PublishRefusalException(
                     "مخزون الصنف (" + Num(product.Stock.Value) + ") أكبر من اللى المنصة تقدر تسجله — " +
                     "قلّل الكمية أو قسّم الصنف على أكتر من صنف.");
-            if (product.Stock.HasValue && product.Stock.Value != decimal.Truncate(product.Stock.Value))
+            // A fraction is refused only where the unit cannot carry one. This used to refuse every
+            // fraction, from the days when the column was an integer: the same shelf then took 2.5 kg
+            // through the import and refused it through the catalogue, which is the two-doors defect
+            // this whole change is about. The rule is the import's rule (CatalogImportRunner refuses a
+            // fraction on a piece unit and accepts it on kg/g/litre), stated here for the publish path.
+            var stockUnit = string.IsNullOrWhiteSpace(product.Unit)
+                ? "piece" : product.Unit.Trim().ToLowerInvariant();
+            if (product.Stock.HasValue && product.Stock.Value != decimal.Truncate(product.Stock.Value)
+                && !IsMeasuredUnit(stockUnit))
                 throw new PublishRefusalException(
-                    "مخزون الصنف فيه كسر (" + Num(product.Stock.Value) + ")، والمنصة بتسجل وحدات كاملة بس — " +
-                    "عدّل المخزون لعدد صحيح عشان الصنف يتنشر.");
+                    "مخزون الصنف فيه كسر (" + Num(product.Stock.Value) + ")، ووحدة بيعه «" + stockUnit +
+                    "» بتتسجل أعداد صحيحة بس — عدّل المخزون لعدد صحيح، أو غيّر وحدة الصنف لكيلو أو جرام أو لتر.");
             var unit = string.IsNullOrWhiteSpace(product.Unit) ? null : product.Unit.Trim().ToLowerInvariant();
             if (unit != null && Array.IndexOf(RetailProduct.KnownUnits, unit) < 0)
                 throw new PublishRefusalException(
@@ -264,7 +287,9 @@ namespace Delwaqty.Pos.Core.Sales
                 ["name"] = string.IsNullOrWhiteSpace(product.Name) ? product.NameAr.Trim() : product.Name.Trim(),
                 ["name_ar"] = string.IsNullOrWhiteSpace(product.NameAr) ? null : product.NameAr.Trim(),
                 ["price"] = product.Price,
-                ["stock_quantity"] = product.Stock.HasValue ? (object)(int)product.Stock.Value : null,
+                // The decimal goes as itself. This cast to int was the client half of the integer
+                // column: with the column numeric(12,3) it silently turned 2.5 kg into 2.
+                ["stock_quantity"] = StockJson(product.Stock),
                 ["barcode"] = CanonicalBarcode(product.Barcode),
                 ["sku"] = string.IsNullOrWhiteSpace(product.Sku) ? null : product.Sku.Trim(),
                 ["category"] = string.IsNullOrWhiteSpace(product.Category) ? null : product.Category.Trim(),
@@ -306,6 +331,15 @@ namespace Delwaqty.Pos.Core.Sales
                 cache.Upsert(published);
             }
             return id;
+        }
+
+        /// <summary>
+        /// Units whose stock is a measured amount rather than a count. The import's rule, and the
+        /// reason it is a named predicate rather than a second list of strings at the call site.
+        /// </summary>
+        public static bool IsMeasuredUnit(string unit)
+        {
+            return unit == "kg" || unit == "g" || unit == "litre";
         }
 
         /// <summary>The stock value as the body carries it: null untracked, a whole number as an

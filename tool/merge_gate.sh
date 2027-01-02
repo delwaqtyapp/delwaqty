@@ -3136,7 +3136,7 @@ mutations() {
   mutate baseline_ignored zctx2
   mutate baseline_missing_ok zctx4
   mutate self_written_required zctx1
-  mutate no_anchoring zab zac zad zae zaf zag zah zai zaj
+  mutate no_anchoring zab zac zad zae zaf zag zah zai zaj zapi1 zapi2 zapi3 zapi4 zapi5 zapi6 zapi7 zapi8 zapi9 zapi10 zapi11 zapi12 zapi13 zapi14 zapi15 zapi16 zapi17 zapi18 zapi19 zapi20 zapi21 zapi22 zapi23 zapi24 zapi25
   mutate anchor_renamed_job zaa zaa2
   mutate anchor_underived_conclusion zaa zaa2
   mutate wf_always_step zc4

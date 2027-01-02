@@ -1615,6 +1615,10 @@ jobs:
             if [ -n "${ONLY_TEST_FILE:-}" ] && [ "$f" != "$ONLY_TEST_FILE" ]; then continue; fi
             out="$RUNNER_TEMP/one_test.log"
             handed=$((handed + 1))
+            # The list of files psql was actually handed, in the order it was handed them. The gate
+            # below takes it: a table cannot be compared against a count it does not have, and each
+            # file's own source is what tells an empty file from a test that asserts by raising.
+            printf '%s\n' "$f" >> "$RUNNER_TEMP/pgtap_ran.txt"
             if [ -n "${prefix[$f]:-}" ]; then
               pre="${prefix[$f]}"
               echo "psql <- ${pre#*|} then $f"
@@ -1726,6 +1730,43 @@ jobs:
               printf -- '- %s\n' "${errored[@]}"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+          # THE GATE, and it sits AFTER the summary on purpose: a step that exits here writes no
+          # summary, so a gate placed above it would withhold the counts exactly when it fires. The
+          # counts live in the summary and the finding lives in the annotation, and the reader gets
+          # both. It sits before the now_passing check rather than after it, which means a run where
+          # the gate fires and a quarantined file has started passing reports the first and not the
+          # second: both are reds, and moving it again would be a second reorder in one patch.
+          #
+          # WHAT IT REFUSES. A missing table, an empty one, a torn row, a row for a file psql was
+          # not handed, a file handed to psql with no row, and a row count that disagrees with the
+          # list - the recorder runs with `|| true`, so its own failure arrives here as one of
+          # those. Per file: a source that carries no statement - blank, every line a -- comment, or
+          # inside a block comment, which is the shape someone reaches for when a test is
+          # inconvenient - a block comment that never ends, a declared plan that recorded nothing,
+          # and a declared plan that recorded less than it declared. The comment strip is the
+          # tool's own strip_comments, the one the assert counter uses, so a -- or /* inside a
+          # string literal is text and cannot make a real statement look like a comment.
+          #
+          # WHAT IT DOES NOT REFUSE, and this is the correction that matters. A file with real SQL,
+          # no plan and no assert statement is not refused: it carries statements, it just does not
+          # record a count. A raise-based test - a DO block that asserts by raising, silent when it
+          # holds - has no assert statement, no plan and no ok line, so it records a zero. Of the 454
+          # .sql files under supabase/tests - vendor and quarantine excluded - the job hands 444 to
+          # psql, and 89 of the 454 have no plan and no assert statement. A zero count alone is
+          # therefore not a finding: the gate reads each file's source, and only a source carrying no
+          # statement, or a plan that went unrecorded, is a defect. That is why
+          # --files-from is required rather than optional - the table cannot answer this by itself,
+          # and a gate that cannot see its files should refuse rather than guess.
+          #
+          # Worth saying plainly, because the next person reading this will believe otherwise: this
+          # is the rule check_zero_input_refusal.py enforces on the tool/check_*.py checkers, and
+          # count_test_assertions.py is OUTSIDE that rule's population, because the probe walks
+          # tool/check_*.py. The rule is applied here by hand rather than inherited, and adding the
+          # tool to the probe is a row of its own.
+          python3 tool/count_test_assertions.py --require-recorded "$RUNNER_TEMP/assertion_counts.tsv" --files-from "$RUNNER_TEMP/pgtap_ran.txt" || {
+            echo "::error::the recorded counts do not cover this run: a file carries no statement, a declared plan recorded nothing or less than it declared, or the table and the $handed file(s) psql was handed do not agree. See the UNRECORDED lines above."
+            exit 1
+          }
           if [ "${#now_passing[@]}" -gt 0 ]; then
             echo "::error::${#now_passing[@]} quarantined file(s) now pass. Delete their lines and lower QUARANTINE_CEILING: the quarantine only shrinks."
             printf '::error::%s\n' "${now_passing[@]}"

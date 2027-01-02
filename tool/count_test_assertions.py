@@ -693,6 +693,146 @@ def self_test():
         problems = check_baseline(base, root)
         cases.append((str(any("not in the baseline" in p for p in problems)), "True"))
 
+    with tempfile.TemporaryDirectory() as tmp:
+        # THE GATE, driven through the real path: a source file and the output psql produced are
+        # written to disk, classified, recorded into a tsv, and then read back by the mode ci.yml
+        # runs, together with the list of files psql was handed. Starting from a tsv the test wrote
+        # itself would prove the branch exists; the defects are the ones that survive the whole
+        # pipeline, so these cases start where the pipeline starts.
+        tsv_gate = Path(tmp) / "gate.tsv"
+        ran = Path(tmp) / "ran.txt"
+        shapes = [
+            # name, source, the output psql produced, whether psql was handed it
+            ("silent_plan", "SELECT plan(3);\nSELECT ok(true);\n", "1..3\n", True),
+            ("short", "SELECT plan(3);\nSELECT ok(true);\n", "1..3\nok 1\n", True),
+            ("empty_source", "", "", True),
+            # comment-only, in the three shapes that were measured: a line comment, a block
+            # comment, and comment lines with whitespace. strip_comments leaves nothing in any of
+            # them and `source.strip()` leaves plenty, so a byte-size check passes all three. A
+            # commented-out test is the shape someone reaches for when a test is inconvenient.
+            ("comment_line", "-- nothing here\n", "", True),
+            ("comment_block", "/* nothing here either */\n", "", True),
+            ("comment_lines_ws", "-- one\n   \n-- two\n\t\n", "", True),
+            # and the guard against over-stripping: a -- inside a string literal is text, so this
+            # file carries a statement and must not be read as comment-only
+            ("string_not_comment", "SELECT '-- not a comment';\n", "", True),
+            ("good", "SELECT plan(2);\nSELECT ok(true);\n", "1..2\nok 1\nok 2\n", True),
+            # A raise-based test: a DO block that asserts by raising and prints nothing when it
+            # holds. Of the 454 .sql files under supabase/tests - vendor and quarantine excluded,
+            # 444 of which the job hands to psql - 89 have no assert statement, no plan and no
+            # ok/is/isnt call, and every one of them classifies as mode=none with a zero count.
+            # A gate that reads that as "recorded nothing" fires on all 89.
+            ("raises", "DO $$ BEGIN IF 1 <> 1 THEN RAISE EXCEPTION 'x'; END IF; END $$;\n", "", True),
+            # handed to psql, never recorded: the recorder failed on this one
+            ("never_recorded", "SELECT 1;\n", "", True),
+        ]
+        listed = []
+        for name, src_text, out_text, _handed in shapes:
+            src = Path(tmp) / ("%s.sql" % name)
+            out = Path(tmp) / ("%s.log" % name)
+            src.write_text(src_text, encoding="utf-8")
+            out.write_text(out_text, encoding="utf-8")
+            listed.append(str(src))
+            if name == "never_recorded":
+                continue
+            c = classify(str(src), str(out), 0)
+            verdict, declared, recorded = plan_verdict(src_text, out_text)
+            with open(tsv_gate, "a", encoding="utf-8") as fh:
+                fh.write(record_row(str(src), c, declared, verdict) + "\n")
+        ran.write_text("\n".join(listed) + "\n", encoding="utf-8")
+        gate = unrecorded_rows(str(tsv_gate), str(ran))
+        named = "\n".join(gate)
+        cases.append(("silent plan: %s" % ("finding" if "declared a plan of 3 and recorded none" in named
+                                           else "pass"), "silent plan: finding"))
+        cases.append(("short plan: %s" % ("finding" if "recorded 1 of a declared plan of 3" in named
+                                          else "pass"), "short plan: finding"))
+        cases.append(("no statement (0 bytes): %s" % ("finding" if "carries no statement" in named
+                                                      else "pass"), "no statement (0 bytes): finding"))
+        for shape in ("comment_line", "comment_block", "comment_lines_ws"):
+            cases.append(("%s: %s" % (shape, "finding" if "%s.sql: the file carries no statement"
+                                      % shape in named else "pass"), "%s: finding" % shape))
+        cases.append(("a -- inside a string is not a comment: %s" % (
+            "finding" if "string_not_comment.sql" in named else "not a finding"),
+            "a -- inside a string is not a comment: not a finding"))
+        cases.append(("raise-based test: %s" % ("finding" if "raises.sql" in named else "not a finding"),
+                      "raise-based test: not a finding"))
+        cases.append(("handed but not recorded: %s" % (
+            "named" if "handed to psql and the table has no row for it" in named else "missed"),
+            "handed but not recorded: named"))
+        cases.append(("a fully recorded file: %s" % ("finding" if "good.sql" in named else "not a finding"),
+                      "a fully recorded file: not a finding"))
+        cases.append(("findings: %d" % len(gate), "findings: 8"))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # THE INPUTS THAT DEFEAT THE GATE, each of which returned [] in the version that shipped.
+        # The recorder is invoked with `|| true`, so its failure arrives here as a missing or empty
+        # table rather than as an error, and a gate that reads that as "no problems" reports a
+        # sentence about a file it never read.
+        good_src = Path(tmp) / "a_test.sql"
+        good_src.write_text("SELECT plan(2);\nSELECT ok(true);\n", encoding="utf-8")
+        one_list = Path(tmp) / "one.txt"
+        one_list.write_text(str(good_src) + "\n", encoding="utf-8")
+
+        # THE SENTENCE MUST PRINT THE DECLARED PLAN, NOT THE PRINTED ONE. 749_settlement_fix_test
+        # declares plan(53) and a fixture printed 1..33, so the row carries 33 in the printed-plan
+        # field (parts[2]) and 53 in the declared one (parts[5]). A finding that read the first said
+        # "recorded 33 of a declared plan of 33", which reads as a pass.
+        mixed = write(tmp, "declared_vs_printed.tsv",
+                      "tap\t%s\t33\t33\t0\t53\tshort\t\n" % good_src)
+        mixed_msg = "\n".join(unrecorded_rows(mixed, str(one_list)))
+        cases.append(("declared plan in the sentence: %s" % (
+            "declared 53" if "of a declared plan of 53" in mixed_msg else mixed_msg or "no finding"),
+            "declared plan in the sentence: declared 53"))
+        gone = os.path.join(tmp, "never-written.tsv")
+        missing_problems = unrecorded_rows(gone, str(one_list))
+        cases.append(("missing table: %s" % ("finding" if missing_problems
+                                             and "no recorded table" in missing_problems[0]
+                                             else "pass"),
+                      "missing table: finding"))
+        blank = write(tmp, "blank.tsv", "")
+        blank_problems = unrecorded_rows(blank, str(one_list))
+        cases.append(("empty table: %s" % ("finding" if blank_problems
+                                           and "is empty" in blank_problems[0] else "pass"),
+                      "empty table: finding"))
+        # no list at all: the gate cannot say what the table should cover
+        no_list = unrecorded_rows(str(blank), os.path.join(tmp, "no-list.txt"))
+        cases.append(("no list of the files psql was handed: %s" % (
+            "finding" if no_list and "no list" in no_list[0] else "pass"),
+            "no list of the files psql was handed: finding"))
+        empty_list = write(tmp, "empty-list.txt", "")
+        cases.append(("an empty list: %s" % (
+            "finding" if "list of files psql was handed is empty" in "\n".join(
+                unrecorded_rows(str(blank), empty_list)) else "pass"),
+            "an empty list: finding"))
+        torn = write(tmp, "torn.tsv", "tap\t%s\t2\n" % good_src)
+        cases.append(("torn row: %s" % ("named" if any(
+                          "line 1 is not a recorded row" in p
+                          for p in unrecorded_rows(torn, str(one_list))) else "skipped"),
+                      "torn row: named"))
+        # a row for a file psql was not handed is a finding: the table describes a run that did
+        # not happen, which is the stale-table case
+        other_src = Path(tmp) / "b_test.sql"
+        other_src.write_text("SELECT plan(2);\nSELECT ok(true);\n", encoding="utf-8")
+        stray = write(tmp, "stray.tsv", "tap\t%s\t2\t2\t0\t2\tok\n" % other_src)
+        cases.append(("a row for a file psql was not handed: %s" % (
+            "finding" if any("psql was not handed" in p for p in unrecorded_rows(stray, str(one_list)))
+            else "pass"), "a row for a file psql was not handed: finding"))
+        # a short table: one row, two files handed to psql
+        two_list = write(tmp, "two.txt", "%s\n%s\n" % (good_src, other_src))
+        full = write(tmp, "full.tsv",
+                     "tap\t%s\t2\t2\t0\t2\tok\n" % good_src)
+        short_problems = unrecorded_rows(full, two_list)
+        cases.append(("2 files, 1 row: %s" % ("finding" if any(
+                          "1 recorded row(s) for 2 file(s)" in p for p in short_problems) else "pass"),
+                      "2 files, 1 row: finding"))
+        # 1243's shape through the gate: an ERROR line beside a fully recorded plan is a real
+        # shape in this suite, and it is not a finding. This case is why the note branch is gone.
+        err_tsv = write(tmp, "error_line.tsv",
+                        "tap\t%s\t2\t2\t0\t2\tok\tERROR line, exit 0\n" % good_src)
+        cases.append(("ERROR line, plan recorded: %s" % (" ".join(
+                          unrecorded_rows(err_tsv, str(one_list))) or "no finding"),
+                      "ERROR line, plan recorded: no finding"))
+
     failed = 0
     for got, want in cases:
         if got != want:
@@ -763,6 +903,119 @@ def self_test():
     return 0
 
 
+def unrecorded_rows(path, files_from):
+    """The findings in a recorded table: what it cannot read, and what it covers badly.
+
+    THE GATE THE TABLE WAS ALREADY COMPUTING. plan_verdict() returns zero, short, ok or unknown
+    and record_row() writes it, and until now nothing acted on it: ci.yml decided pass or fail
+    from psql's exit code and a grep for "not ok", so a file that printed its plan and no
+    assertions, and a 0-byte file that printed nothing at all, both read green.
+
+    A ZERO COUNT IS NOT A FINDING ON ITS OWN, and that is the correction this function carries.
+    A raise-based test - a DO block that asserts by raising, silent when it holds - prints no
+    plan, no ok line and has no assert statement, so it classifies as mode=none with a zero
+    count, and so do 89 of the 454 .sql files under supabase/tests - vendor and quarantine
+    excluded, 444 of which the job hands to psql. Reading that count as "recorded nothing" fires
+    on all 89. What the count cannot tell apart is a file with no assertion
+    mechanism from a file with nothing in it, so the gate takes the list of files psql was handed
+    and reads each file's own source: a source that carries no statement is a finding - blank, every
+    line a -- comment, or inside a block comment, which is the shape someone reaches for when a test
+    is inconvenient - as is a declared plan that recorded nothing or less than it declared, while a
+    file with no assertion mechanism is not.
+
+    AN INPUT THE GATE CANNOT READ IS A FINDING TOO. The tsv is written only inside the per-file
+    loop, so a loop body that never ran leaves no file; a recorder that fails on every file leaves
+    an empty one; a half-written row is what a parser skips. Each of those used to arrive here as
+    no rows, no problems, and the sentence "every file in the run recorded assertions" - this
+    mode's own defect one level up, a gate reporting on a file it could not read. So a missing
+    table, a missing or empty file list, a table with no parsed row, a torn row, a row for a file
+    psql was not handed, a file handed to psql with no row, and a row count that disagrees with
+    the list are each named.
+
+    AN ERROR LINE IS NOT A FINDING. An earlier version failed a row whose note mentioned an
+    ERROR line, which failed 1243 - the shape classify()'s docstring describes: ON_ERROR_STOP off
+    for one expected refusal, an ERROR line printed, exit 0, and the plan fully recorded. The
+    recorded count is the evidence here, and a file that prints an ERROR line and records nothing
+    is caught by the plan rules above.
+    """
+    problems = []
+    listing = read_text(files_from)
+    if listing is None:
+        problems.append("%s: no list of the files psql was handed - the gate cannot say what the "
+                        "table should cover" % files_from)
+        return problems
+    listed = [line.strip() for line in listing.splitlines() if line.strip()]
+    if not listed:
+        problems.append("%s: the list of files psql was handed is empty" % files_from)
+        return problems
+    text = read_text(path)
+    if text is None:
+        problems.append("%s: no recorded table - the run wrote none, so nothing was counted" % path)
+        return problems
+    lines = [line for line in text.splitlines() if line.strip()]
+    if not lines:
+        problems.append("%s: the recorded table is empty - no file in the run recorded a count" % path)
+        return problems
+    rows = 0
+    seen = set()
+    for lineno, row in enumerate(lines, 1):
+        parts = row.split("\t")
+        if len(parts) < 5:
+            problems.append("%s: line %d is not a recorded row (%d field(s), 5 required)"
+                            % (path, lineno, len(parts)))
+            continue
+        rows += 1
+        mode, name, plan, ok, not_ok = parts[0], parts[1], parts[2], parts[3], parts[4]
+        # parts[2] is the plan the RUN printed, parts[5] is the plan the FILE declares. They are
+        # different facts and both are in the row, so a finding that says "of a declared plan"
+        # has to read the declared one: a fixture whose printed plan is 1..33 for a file that
+        # declares plan(53) otherwise produces "recorded 33 of a declared plan of 33", a finding
+        # whose own words read as a pass.
+        declared = parts[5] if len(parts) > 5 else ""
+        verdict = parts[6] if len(parts) > 6 else ""
+        seen.add(name)
+        if mode == "error":
+            # A run that died is the job's business, not this mode's: it is already red there,
+            # and counting it here would name the same file twice for one cause.
+            continue
+        if name not in listed:
+            problems.append("%s: a row for a file psql was not handed" % name)
+            continue
+        source = read_text(name)
+        if source is None:
+            problems.append("%s: the row names a file that is not in this tree" % name)
+            continue
+        try:
+            code = strip_comments(source)
+        except UnterminatedComment:
+            problems.append("%s: its block comment never ends, so nothing in the file can be "
+                            "counted" % name)
+            continue
+        if not code.strip():
+            problems.append("%s: the file carries no statement - every line is blank, a -- comment, "
+                            "or inside a block comment, so a green from it means nothing" % name)
+            continue
+        try:
+            recorded = int(ok or 0) + int(not_ok or 0)
+        except ValueError:
+            problems.append("%s: line %d records a count that is not a number (%s)"
+                            % (path, lineno, ok))
+            continue
+        if verdict == "short":
+            problems.append("%s: recorded %d of a declared plan of %s"
+                            % (name, recorded, declared or plan or "?"))
+        elif verdict == "zero":
+            problems.append("%s: declared a plan of %s and recorded none"
+                            % (name, declared or plan or "?"))
+    for name in listed:
+        if name not in seen:
+            problems.append("%s: handed to psql and the table has no row for it" % name)
+    if rows != len(listed):
+        problems.append("%s: %d recorded row(s) for %d file(s) handed to psql"
+                        % (path, rows, len(listed)))
+    return problems
+
+
 def main():
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("test_file", nargs="?")
@@ -770,6 +1023,14 @@ def main():
     ap.add_argument("--record", default=None)
     ap.add_argument("--summarize", default=None)
     ap.add_argument("--table", default=None, help="print the per-file classification as a markdown table")
+    ap.add_argument("--require-recorded", dest="require_recorded", default=None,
+                    help="read a recorded tsv and exit 1 naming every file that recorded no "
+                         "assertions or fewer than it declared; this is the gate, not a report")
+    ap.add_argument("--files-from", dest="files_from", default=None,
+                    help="with --require-recorded: a file listing every test file psql was handed, "
+                         "one path per line. Required with the gate, because the row count and the "
+                         "per-file source check both come from it: a table cannot be gated without "
+                         "one, and a zero count is not a finding on its own")
     ap.add_argument("--exit-code", dest="exit_code", type=int, default=None,
                     help="the exit code psql returned for this file; the authority on whether it completed")
     ap.add_argument("--write-baseline", dest="write_baseline", default=None)
@@ -795,6 +1056,26 @@ def main():
         return 0
     if args.summarize:
         print(summarize(args.summarize))
+        return 0
+    if args.require_recorded:
+        if not args.files_from:
+            ap.error("--require-recorded needs --files-from: the gate compares the table against "
+                     "the files psql was handed and reads each file's source, because a row that "
+                     "recorded nothing is a raise-based test as often as it is an empty file")
+        problems = unrecorded_rows(args.require_recorded, args.files_from)
+        for p in problems:
+            print("UNRECORDED: %s" % p, file=sys.stderr)
+        if problems:
+            print("::error::%d finding(s): a file recorded nothing, or fewer assertions than it "
+                  "declared, or the recorded table does not cover the run. A run that examined "
+                  "nothing is not a run that found nothing wrong"
+                  % len(problems), file=sys.stderr)
+            return 1
+        # The count is printed, not just the verdict: "every file recorded assertions" with no
+        # number is the same one-bit green this whole change exists to replace.
+        rows = sum(1 for line in (read_text(args.require_recorded) or "").splitlines()
+                   if len(line.split("\t")) >= 5)
+        print("recorded: %d row(s), every file in the run recorded assertions" % rows)
         return 0
     if args.table:
         print(format_table(args.table))

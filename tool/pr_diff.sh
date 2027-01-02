@@ -157,17 +157,32 @@ do_self_test() {
 
     # THE CALL SITES, kept as a case: a workflow that computes the pull request's own diff for
     # itself puts the defect back in a new place, and the helper being right would not save it.
-    # ABSENCE OF THE OLD TEXT IS NOT THIS CASE. The first version checked only that no workflow
-    # contained the old two-dot form, which passed while all three call sites were broken; a call
-    # site has to be seen ASKING for the range, not merely not doing it the old way.
+    # AN INVOCATION, NOT A MENTION. The first version grepped for the string 'tool/pr_diff.sh', and
+    # all three workflows carry a comment naming the helper directly above the call - so commenting
+    # the call out left the check green while the call site was dead: `changed` empty, `grep -qxF` on
+    # nothing, and the base-branch guard silently passing. Comments are stripped before the grep for
+    # that reason, and the cases below prove the difference by commenting a real call out and by
+    # adding a two-dot diff to a copy.
+    # NO PIPE INTO grep -q: under pipefail, grep exits at its first match, the writer takes SIGPIPE,
+    # and the pipeline reports failure - which reads as "does not invoke the helper" on exactly the
+    # files whose call comes early. That is the trap tool/merge_gate.sh documents at its own grep
+    # sites, and it bit here on the first run: ci.yml and merge-gate-tests.yml failed, workflow-lint
+    # passed only because its match is near the end of the file. awk in one pass has no writer to
+    # kill.
+    calls_helper() { # <workflow file> -> 0 when a line of code, not a comment, invokes the helper
+      awk '/^[[:space:]]*#/ { next } /tool\/pr_diff\.sh/ { found=1 } END { exit(found ? 0 : 1) }' "$1"
+    }
+    computes_own_diff() { # <workflow file> -> 0 when it still does its own two-dot diff
+      grep -qE 'git diff[^|]*(FETCH_HEAD|BASE_SHA)' "$1"
+    }
     local wf hits bad=0 f
     for f in ci.yml merge-gate-tests.yml workflow-lint.yml; do
       wf="$repo/.github/workflows/$f"
       if [ ! -f "$wf" ]; then
         echo "FAIL  $f is missing, so this case cannot say whether it asks for the range"; bad=1; continue
       fi
-      if ! grep -q 'tool/pr_diff\.sh' "$wf"; then
-        echo "FAIL  $f does not call tool/pr_diff.sh - that call site computes its own range again"; bad=1
+      if ! calls_helper "$wf"; then
+        echo "FAIL  $f does not invoke tool/pr_diff.sh - that call site computes its own range again"; bad=1
       fi
     done
     for wf in "$repo"/.github/workflows/*.yml; do
@@ -179,6 +194,17 @@ do_self_test() {
         bad=1
       fi
     done
+    # PROOF THAT THESE CASES BITE, run here rather than asserted in a report: comment a real call out
+    # and add a two-dot diff to copies, then require both checks to fail on those copies.
+    awk '{ if (!done && $0 ~ /tool\/pr_diff\.sh/ && $0 !~ /^[[:space:]]*#/) { $0 = "# " $0; done=1 } print }' \
+      "$repo/.github/workflows/workflow-lint.yml" > "$tmp/wf_call_commented.yml"
+    if calls_helper "$tmp/wf_call_commented.yml"; then
+      echo "FAIL  a commented-out call still passes the call-site check, so it proves a mention"; bad=1
+    fi
+    { cat "$repo/.github/workflows/workflow-lint.yml"; printf '      - run: git diff FETCH_HEAD HEAD\n'; } > "$tmp/wf_two_dot.yml"
+    if ! computes_own_diff "$tmp/wf_two_dot.yml"; then
+      echo "FAIL  a workflow carrying its own two-dot diff passes, so the two-dot case proves nothing"; bad=1
+    fi
     n_wf=$(ls "$repo"/.github/workflows/*.yml 2>/dev/null | wc -l)
     if [ "${n_wf:-0}" -lt 1 ]; then
       echo "FAIL  no workflow files were found under $repo, so the call-site case examined nothing"; bad=1

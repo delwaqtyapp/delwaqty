@@ -88,17 +88,27 @@
 --     it - the penalty list at 1404:561, the cash-settlement queue at 1174:513, the penalty list at 1339:344 and
 --     the one at 1384:846 - DENY today for every shop with no pin. After this file they are called with the root
 --     region, and an admin covering the root sees those rows.
---   * The doors in this change also require _admin_write_scope(region), which at 356:78-80 answers false for a NULL
+--   * The doors in this change also require _admin_write_scope(region), which at 356:81-83 answers false for a NULL
 --     region to everyone but the owner and a country admin. So those doors already refused a governorate admin
 --     under NULL, and under the root they keep refusing him while admitting the country-level grant.
 --
 -- WHICH SHAPE EACH CONSEQUENCE BELONGS TO, because they are not the same change:
 --
---   * THE SEVEN _749_* RESOLVERS already end in RETURN public._ops_scope_region(v), so for the doors that gate
---     through them a NULL was ALREADY the root and this file changes nothing. Nothing switches on there.
---   * THE TWELVE-PLUS DIRECT CALL SITES - 1174:387, 1174:513, 1324:91, 1339:207, 1339:344, 1384:672, 1384:846,
---     1404:385, 1404:485, 1404:561, 749:2542, 749:2817, 749:2713, 1227:282 - pass the answer straight into
---     has_permission, _admin_write_scope or _region_in_scope. These are the ones that change, and they change today.
+--   * SIX OF THE SEVEN _749_* RESOLVERS already end in RETURN public._ops_scope_region(v), so for the doors that
+--     gate through them a NULL was ALREADY the root and this file changes nothing. Nothing switches on there. The
+--     seventh, _749_post_remittance_commissions (749:2021), is not a region resolver at all: it returns jsonb and
+--     passes _merchant_region(p_merchant) into _resolve_commission_rate, so its value moves with the shop's
+--     coordinates like the direct call sites below - it is one of the five in the commission paragraph, not an
+--     exception to it.
+--   * THE DIRECT AUTHORITY CALL SITES pass the answer straight into has_permission, _admin_write_scope or
+--     _region_in_scope. These are the ones that change, and they change today. The written bodies are 1174:387,
+--     1174:513, 1324:91, 1339:207, 1339:344, 1384:672, 1384:846, 1404:385, 1404:485 and 1404:561; the LIVE bodies
+--     of admin_settle_for_shop and admin_resolve_cash_dispute are 1174's with 1324's and 1405's splices applied, so
+--     the call sites that exist in the database are the ones in those splice texts - 1405:86, 1405:111, 1405:142
+--     and 1405:164 - and 1174:229 and 1339:404 are the superseded bodies those splices replace. All of them move.
+--   * FOUR MORE CALL SITES ARE NOT AUTHORITY AT ALL and are counted in the commission paragraph below rather than
+--     here: 749:2542, 749:2817, 749:2713 and 1227:282 pass the value into _resolve_grace_hours, so they belong to
+--     the rate-and-grace consequence, not to this list.
 --
 -- In plain words: today an unknown shop is "any grant anywhere" to a door that gates on has_permission, and
 -- "nobody" to a read that gates on _region_in_scope; after this file it is the country root to both.

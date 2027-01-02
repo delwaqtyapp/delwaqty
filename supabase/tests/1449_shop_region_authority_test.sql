@@ -284,7 +284,7 @@ BEGIN
   -- act on a shop nobody can place. Under 1449 the shop resolves the root, adC's rgB grant does not cover it, and
   -- he is refused.
   --
-  -- A PURE governorate admin is not the discriminating actor here: _admin_write_scope(NULL) at 356:78-80 already
+  -- A PURE governorate admin is not the discriminating actor here: _admin_write_scope(NULL) at 356:81-83 already
   -- refused him under the old helper and the root keeps refusing him. The actor whose answer changes is the
   -- country-level one holding a grant for one governorate, and that is the NULL shortcut this section pins.
   INSERT INTO public.merchants(id, owner_user_id, name, status, is_open, delivery_fee, min_order,

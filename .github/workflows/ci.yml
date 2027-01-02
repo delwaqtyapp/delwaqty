@@ -1167,16 +1167,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  gitleaks:
-    name: Secret scan
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  # The Secret scan lives in .github/workflows/secret-scan.yml, and it must not come back here:
+  # a dispatch of this workflow would publish a run under that name at the head it runs on, and
+  # tool/merge_gate.sh:877 refuses the head on any run that is not completed+success. A job-level
+  # `if:` is not a fix - a skipped job still publishes a `skipped` check run. See that file.
   pgtap-rls:
     # The job name is historical and kept on purpose: it is a required check on
     # master, and renaming it here would leave branch protection waiting for a

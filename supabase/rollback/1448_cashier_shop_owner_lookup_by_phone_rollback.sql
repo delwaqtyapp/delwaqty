@@ -6,3 +6,17 @@
 -- shows its refusal sentence rather than creating a shop with a guessed owner.
 
 DROP FUNCTION IF EXISTS public.cashier_lookup_merchant_by_phone(text);
+
+-- The record, so the registry is not the only place that says this fix is gone: the registry row stays after
+-- a rollback. Guarded for a database that predates the table, and an upsert because this file is written to
+-- survive a second run.
+DO $record$
+BEGIN
+  IF to_regclass('supabase_migrations.rollback_records') IS NOT NULL THEN
+    INSERT INTO supabase_migrations.rollback_records (version, reason)
+    VALUES ('1448', 'the merchant-phone owner lookup is gone: the create-shop window cannot name an owner')
+    ON CONFLICT (version) DO UPDATE
+      SET rolled_back_at = now(), reason = excluded.reason, operator = current_user;
+  END IF;
+END
+$record$;

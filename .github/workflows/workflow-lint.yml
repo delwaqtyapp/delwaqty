@@ -43,13 +43,15 @@ jobs:
         if: github.event_name == 'pull_request'
         run: |
           set -euo pipefail
-          base="${{ github.event.pull_request.base.sha }}"
-          git fetch --no-tags --depth=1 origin "$base"
-          if ! git diff --quiet FETCH_HEAD -- .github/workflows/pr-base-guard.yml; then
+          # The pull request's own changes, from tool/pr_diff.sh: the merge commit against its
+          # first parent. A recorded base.sha would flag this file when somebody ELSE changed it
+          # while this PR sat open, which is a red about a change the PR did not make.
+          changed=$(bash tool/pr_diff.sh --name-only)
+          if grep -qxF '.github/workflows/pr-base-guard.yml' <<<"$changed"; then
             echo "::error file=.github/workflows/pr-base-guard.yml::this pull request changes the base-branch guard, which then judges it. Land the change on the base branch first, in a PR that does not touch it."
             exit 1
           fi
-          echo "pr-base-guard.yml matches ${base}"
+          echo "pr-base-guard.yml is untouched by this pull request"
       - name: Parse each workflow file strictly
         run: |
           set -euo pipefail

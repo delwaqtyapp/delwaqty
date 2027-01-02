@@ -45,3 +45,20 @@ no_master_revert rp22
 no_master_revert rp24
 no_master_revert rp25
 no_master_revert rp26
+
+# 2027-01-02, THE READ FIXTURES UNDER THE TWO ANCHOR MUTANTS. anchor_renamed_job and
+# anchor_underived_conclusion each break anchoring itself - the first renames the gate job so the
+# anchor cannot be established, the second changes how the base is derived - and anchor_of() then
+# returns non-zero for EVERY workflow, not only for the ones whose shape they alter. zak and
+# zapi26..zapi28 are the four cases that assert a READ is anchored, so they go red under both
+# mutants although neither mutant touches the write rule those cases sit next to. Naming them on the
+# mutate lines would say those lines disable a read case they do not disable; each entry here is
+# reproducible - the case reddens under that mutant or the sweep fails.
+anchor_renamed_job zak
+anchor_renamed_job zapi26
+anchor_renamed_job zapi27
+anchor_renamed_job zapi28
+anchor_underived_conclusion zak
+anchor_underived_conclusion zapi26
+anchor_underived_conclusion zapi27
+anchor_underived_conclusion zapi28

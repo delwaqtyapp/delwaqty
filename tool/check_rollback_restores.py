@@ -112,6 +112,17 @@ def plan(sql):
     parser does not recognise contributes nothing, which is why the NOT ASSERTED block exists
     rather than an implied all-clear.
 
+    THE ARITY IN THAT KEY IS NOT ALWAYS AN OVERLOAD, and the difference matters to anyone changing
+    it. `<argc>` is every parameter the parse tree carries, IN and OUT together, so a file that
+    widens a RETURNS TABLE changes the key without creating a second callable: 1384 installs
+    admin_list_merchant_penalties(p_state text, p_limit integer) RETURNS TABLE(... 21 columns) and
+    1404 installs the same two IN parameters returning 30, which this parser reads as (23) and
+    (32) - one function replaced, not two overloads. The same holds for merchant_my_penalties
+    (14 and 16). Genuine overloads in this tree are the other shape: get_my_merchant_profile()
+    against (uuid), grant_admin_permission(uuid, text) against (uuid, text, uuid). So a key that
+    gains arity still has to decide what a changed OUT list means, or it reads a replacement as a
+    new object and a new object as a replacement.
+
     WHAT A CLEAN RUN DOES NOT COVER, stated here because a clean line reads as broader than it is:
     this parser sees top-level DDL only. Objects created or replaced inside a DO block or by dynamic
     SQL are invisible, columns and constraints are not compared, column-level privileges,
@@ -669,6 +680,17 @@ def check(paths, db, runner, out=print, rollback_dir=None, mig_dir=None):
             # removed it, which is the restoration. Reading the ACL of something the same rollback
             # correctly dropped is a question that no longer has an answer - say so rather than
             # call it a failure (1387's shop_types and shop_type_presets).
+            # Keyed WITHOUT the arity that created_all carries, so this can never match a
+            # function. Fixing the key is necessary and not sufficient: this branch lives inside an
+            # `except`, and Db.acl does not raise for a function - its query is a count over
+            # pg_proc by name, which returns 0 for an absent function - so a correctly keyed branch
+            # still never runs for one. Measured on 451: the rollback correctly dropped
+            # get_my_merchant_profile(uuid), the surviving zero-arg overload from 449 still held the
+            # same grant, and the name-only count reported "authenticated still holds EXECUTE" as a
+            # finding. Db.definition has the same shape - it reads every definition with a given
+            # proname and concatenates them - and reported the dropped overload as left in place on
+            # the same run. The defect is that a function is identified by its name here, in three
+            # places: this key, that count, and that definition read.
             if f'{stem}\t{item["kind"]}:{item["name"]}' in created_all:
                 gone_with_their_object.append(f'{stem}: {item["priv"]} on {item["kind"]}:'
                                               f'{item["name"]} for {item["grantee"]} - the object was '

@@ -101,8 +101,8 @@ without `--apply` is a plan. `--print-sql` shows the exact transaction.
 ### What it refuses
 
 - a number at or below the recorded high-water. Production's registry
-  high-water is 1422 (measured 2026-12-26 over 731 rows, read-only) while master's top
-  is 1425, so this is not a formality: it
+  high-water is 1434 (measured 2027-01-02 09:00 EET over 736 rows, read-only) while master's top
+  is 1450, so this is not a formality: it
   means a skipped migration cannot be slipped in under the current history.
   Both figures are copies: the high-water is stated with its source and its
   measuring read in `docs/MIGRATION_NUMBERS.md` (THE LINE), and the tree top is

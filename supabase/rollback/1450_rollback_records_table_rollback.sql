@@ -1,0 +1,26 @@
+-- 1450 rollback: supabase_migrations.rollback_records goes away, and with it the record every other rollback
+-- writes.
+--
+-- THIS FILE CARRIES NO RECORD BLOCK, ON PURPOSE. Every other rollback in the tree ends by writing a row into
+-- this table; this one drops the table, so a row written first would be destroyed by the next statement and
+-- would say nothing to anyone who came after. The drop IS the record here: the absence of the table is what
+-- says this migration was rolled back, and there is nowhere else for the row to live.
+-- tool/check_rollback_file.py --require-record already names this case rather than requiring a record it
+-- cannot keep - "named exception, it drops the record table and so cannot write a record into it" - and its
+-- own comment says the exception has to be the table as the object of the DROP, because a check excused by
+-- the thing it is checking is the defect that mode exists to catch. This file is the first to reach that
+-- branch: the check was written before the table existed, for a rollback nobody had cut yet.
+--
+-- Rolling this back returns the database to the state production has been in since 1381: every rollback's
+-- record block is a silent skip again, and --require-record is a text check again. It touches no other
+-- object - the table is additive and nothing reads it.
+--
+-- NO BEGIN;/COMMIT;, and the reason is a check rather than a convention. tool/check_rollback_file.py refuses a
+-- top-level COMMIT; (or ROLLBACK, END, ABORT) because the runner already wraps the batch in one transaction, so a
+-- COMMIT here closes it early: everything above is released and everything below runs outside the transaction the
+-- runner meant to guard, which is the defect the runner exists to prevent. 506 of this tree's 564 migration files
+-- carry none. Measured at this cut, and reproducible: git ls-tree -r --name-only HEAD supabase/migrations/ |
+-- grep -E '/[0-9]+[^/]*\.sql$' | wc -l prints 564, and reading each of those with git show HEAD:<file> |
+-- grep -E '^[[:space:]]*COMMIT;' finds 58 that do, leaving the 506.
+
+DROP TABLE IF EXISTS supabase_migrations.rollback_records;

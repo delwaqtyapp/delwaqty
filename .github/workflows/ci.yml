@@ -666,9 +666,11 @@ jobs:
         # the same commit; on a push to master HEAD is master, so that run checks what it always did.
         env:
           # The cross-check reads the refs the ledger's own rows name, and some of them are pr/ refs that
-          # the checkout above cannot see. The token is used by exactly one shallow fetch per named ref,
-          # passed as an http header on that command - never written to .git/config, never in a URL. The
-          # checkout keeps persist-credentials: false; this does not change it.
+          # the checkout above cannot see. The token reaches two commands in this step and no more: the
+          # branch fetch, as an http header on that command, and one curl to the branches API, as a
+          # Bearer header. Neither writes it to .git/config or into a URL. Both put it in that command's
+          # argv, which the residual below covers. The checkout keeps persist-credentials: false; this
+          # does not change it.
           #
           # The residual, when the ledger is present and a row names a ref: the token sits in one
           # command's argv for the life of one shallow fetch, so any process on this runner that
@@ -715,19 +717,83 @@ jobs:
               $unset_trace git fetch --no-tags origin "$refspec" \
                 || echo "check_ledger: no token and the branch fetch failed, so rows naming branches are reported unverifiable rather than absent"
             fi
-            # THE REF FLOOR. A fetch that did not happen used to be invisible: the step carried on, the
-            # checker reported the rows it could not look at, and it exited 0 on a step that looked
-            # green. Measured 2026-12-28: a depth-1 checkout sees 2 remote branches and a full fetch of
-            # refs/heads sees 2222. Count them and refuse below the floor, so a failed fetch is red.
-            # This is the refs the checkout can see, not the ledger floor the checker prints about. 500 is a
-            # measurement with room, not a constant: the tree had 2222 branches when it was set and a depth-1
-            # checkout sees 2. If a pruning campaign ever takes the repo under it, every run reddens and the
-            # number is what moves.
-            refs=$(git for-each-ref refs/remotes/origin | wc -l)
-            if [ "$refs" -lt 500 ]; then
-              echo "check_ledger: only $refs remote branches are visible after the fetch, where a full fetch of refs/heads sees 2222 and a depth-1 checkout sees 2, so this run cannot see the refs the ledger names. Refusing rather than reporting rows unverifiable."
+            # THE REF FLOOR, COUNTED BY THE REMOTE RATHER THAN CARRIED AS A CONSTANT. A fetch that did
+            # not happen used to be invisible: the step carried on, the checker reported the rows it
+            # could not look at, and it exited 0 on a step that looked green. The floor that fixed that
+            # was the literal 500, and a constant cannot see a partial fetch: a fetch that recovered a
+            # fraction of the branches cleared it, and every row naming one of the rest landed on the
+            # unverifiable path the floor exists to remove. Only the remote can say how many branches
+            # there are.
+            #
+            # The count comes from the branches API at per_page=1: the Link header rel="last" is the last
+            # page number, which is the branch count, in one request on the token this step already
+            # holds. THE PARSE ANCHORS ON THE PARAMETER BOUNDARY, `[?&]page=`, and that is the whole
+            # difference between a count and a coincidence: a bare `page=` also matches the `page=1`
+            # inside `per_page=1`, so a header that carries per_page before the page number reads 1,
+            # every fetch then clears a floor of 1, and the step goes green having counted nothing. The
+            # earlier version of this line had that defect and read a different URL, which moved the
+            # symptom without touching the cause - a defect that moves is not a defect that is fixed.
+            # The parse must not depend on the order of the parameters it is handed, and it does not:
+            # the header is split on commas, the part carrying rel="last" is taken, and the page number is
+            # read out of that part. So neither the position of page within the URL nor adjacency to the
+            # character that closes it matters. If a URL ever carries a comma the split cannot see, the
+            # fragment loses the parameter and the run refuses rather than counting something else. The
+            # `|| true` is load-bearing under set -e: a header with no rel="last" is a legitimate state
+            # (one page), and a bare grep that matches nothing exits 1 and takes the step down with it,
+            # with no message and no refusal - measured here before this line existed.
+            #
+            # AND THE BODY FALLBACK IS GATED ON THE HEADER BEING ABSENT, because otherwise it answers the
+            # question the parse just failed to answer. At per_page=1 a real response carries a
+            # one-element array body, so an unparsable header used to leave branches=1, clear a floor of
+            # 1, and print "refs seen: 1, branches reported: 1 - the checkout carries every branch the
+            # remote reports" over a repository whose branch count is far above one. The API sends no
+            # Link header when there is one page, so header absent means count the body and header
+            # present means the parse must succeed or this refuses.
+            #
+            # Both defects moved rather than died. The first cut moved the count from a constant to the
+            # API and kept the parse; the second fixed the parse and kept a fallback that answers the
+            # same question wrongly. Both times what would have caught it was a case whose stub matched
+            # the real response rather than the response the author expected.
+            #
+            # THIS COUNT NAMES ITS POPULATION. It is the remote-tracking branches this checkout can see,
+            # and refs/remotes/origin/HEAD is a symref rather than a branch, so it is filtered out by
+            # refname - `for-each-ref --exclude=` does not exist on git 2.34.1 (measured: "unknown
+            # option"), and an unfiltered count is one higher than the population it claims.
+            refs=$(git for-each-ref --format="%(refname)" refs/remotes/origin | grep -v "^refs/remotes/origin/HEAD$" | wc -l)
+            api="${GITHUB_API_URL:-https://api.github.com}"
+            hdr=$(mktemp)
+            body=$(mktemp)
+            if [ -n "${GITHUB_TOKEN:-}" ]; then
+              code=$(curl -sS -o "$body" -D "$hdr" -w "%{http_code}" \
+                -H "Authorization: Bearer $GITHUB_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                "$api/repos/${GITHUB_REPOSITORY}/branches?per_page=1" 2>/dev/null) || code=000
+            else
+              code=000
+            fi
+            branches=""
+            if [ "$code" = "200" ]; then
+              last=$(tr -d "\r" < "$hdr" | tr "," "\n" | grep -F "rel=\"last\"" || true)
+              branches=$(printf "%s" "$last" | sed -n "s/.*[?&]page=\([0-9][0-9]*\).*/\1/p" | tail -1)
+              if [ -z "$branches" ] && ! grep -qi "^link:" "$hdr" && grep -q "^\s*\[" "$body"; then
+                branches=$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d) if isinstance(d,list) else -1)" "$body" 2>/dev/null || echo -1)
+                [ "$branches" -gt 0 ] 2>/dev/null || branches=""
+              fi
+            fi
+            rm -f "$hdr" "$body"
+            if [ -z "$branches" ]; then
+              # A TRANSIENT api.github.com FAILURE REDDENS THIS REQUIRED CONTEXT ON PURPOSE. The count is
+              # the only thing that can tell a full fetch from a partial one, and a constant fallback is
+              # what made a partial fetch look complete. A rerun is the remedy; a green over an unknown
+              # population is not.
+              echo "check_ledger: the branches API gave no usable count (HTTP $code), so this run cannot say how many branches exist and cannot tell a full fetch from a partial one. Refusing rather than falling back to a constant."
               exit 1
             fi
+            if [ "$refs" -lt "$branches" ]; then
+              echo "check_ledger: only $refs remote branches are visible after the fetch, where the remote reports $branches, so this run cannot see the refs the ledger names. Refusing rather than reporting rows unverifiable."
+              exit 1
+            fi
+            echo "check_ledger: refs seen: $refs, branches reported: $branches - the checkout carries every branch the remote reports"
             python3 tool/check_ledger.py --self-test
             # On failure this step says what it found. The job log needs admin; the step summary and the
             # check-run annotations do not, and a red whose message nobody can read is why three lanes

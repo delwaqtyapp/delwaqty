@@ -1540,6 +1540,31 @@ name in 5b (1600), and **0** in 5c (none).
     # mocked return. A fixture handing the tool an empty ref list would assert that the branch exists; the
     # defect is that a shallow checkout reads complete, so the case starts where CI starts. Cost measured on
     # this tree: one `git init` plus one depth-1 fetch of this commit, about a second and a half.
+    # THE TWO CLASSES, as closing_state decides them. Rule one warns and rule two fails, and the line
+    # has to name the refs because the pressure rule one applies is a person editing the ledger, and
+    # nobody can edit a count.
+    row = 'SECTION2_ROW_REF: the row for 1278 names 1278_x.sql on gone/one, and this tree fetches none of those refs'
+    lines, rc = closing_state([], [row], 'origin/master', absent=['gone/one'], unreadable=[], unparsed=[])
+    if rc != 3:
+        failures.append('a row whose only unreadable ref is absent from origin must warn (3), got %d' % rc)
+    if not any('ABSENT FROM ORIGIN' in l and 'gone/one' in l for l in lines):
+        failures.append('the absent block must name the ref, not only count it, got %s' % lines)
+    lines, rc = closing_state([], [row], 'origin/master', absent=[], unreadable=['lane/live'], unparsed=[])
+    if rc != 4:
+        failures.append('a row whose ref exists on origin and is still unreadable must fail (4), got %d' % rc)
+    if not any('COULD NOT READ' in l and 'lane/live' in l for l in lines):
+        failures.append('the could-not-read block must name the ref, got %s' % lines)
+    if any('every count agrees' in l for l in lines):
+        failures.append('a run that failed on class two claimed the full check')
+    lines, rc = closing_state([], [row], 'origin/master', absent=[], unreadable=[], unparsed=[row])
+    if rc != 4:
+        failures.append('an unverifiable line no parser can read must fail (4), got %d' % rc)
+    lines, rc = closing_state([], [row], 'origin/master', absent=['gone/one'], unreadable=['lane/live'],
+                              unparsed=[])
+    if rc != 4 or not any('ABSENT FROM ORIGIN' in l for l in lines):
+        failures.append('both classes in one run must fail (4) and still print the absent block, got %d %s'
+                        % (rc, lines))
+
     def shallow_case():
         import subprocess
         import tempfile
@@ -1560,17 +1585,30 @@ name in 5b (1600), and **0** in 5c (none).
             if fetched.returncode != 0:
                 return 'SKIP: the depth-1 fetch failed (%s)' % (fetched.stderr or '').strip()[:120]
             run('git', 'update-ref', 'refs/remotes/origin/master', 'FETCH_HEAD')
+            # an origin the classifier can ask, which every real checkout has: without one this tool
+            # cannot tell "the remote does not have it" from "I could not ask", and the fail-closed
+            # direction sends the second to class two.
+            run('git', 'remote', 'add', 'origin', 'file://' + root)
             if run('git', 'checkout', '-q', 'FETCH_HEAD').returncode != 0:
                 return 'SKIP: the checkout failed'
             p = subprocess.run([sys.executable, os.path.abspath(__file__), '--root', tmp,
                                 '--tree-ref', 'origin/master', '--ledger', ledger_path, '--summary'],
                                capture_output=True, text=True)
             out = p.stdout + p.stderr
+            # PASS ONE IS 3 HERE, and the fixture is why: its origin is this tree, which carries none of
+            # the branch refs the ledger names, so every unchecked row is class one - absent from origin -
+            # and class one warns. The class-two path, where the ref exists on the remote and the checkout
+            # cannot read it, is classify_case() below, which builds a remote that has the ref.
             if p.returncode != 3:
-                return ('expected exit 3 from a one-ref checkout, got %d: %s'
+                return ('expected exit 3 from a one-ref checkout whose named refs the remote does not have, '
+                        'got %d: %s'
                         % (p.returncode, out.strip().splitlines()[-1][:200] if out.strip() else 'no output'))
             if 'NOT FULLY CHECKED: ' not in out:
                 return 'the count line is missing from a one-ref run'
+            if 'ABSENT FROM ORIGIN' not in out:
+                return 'a one-ref checkout did not say which class its unchecked rows fell in'
+            if 'COULD NOT READ' in out:
+                return 'a ref the remote does not have was reported as unreadable rather than absent'
             if '### check_ledger: ' not in out or '(exit 3)' not in out:
                 return 'the step-summary block is missing from a one-ref run'
             if 'every count agrees' in out:
@@ -1586,6 +1624,81 @@ name in 5b (1600), and **0** in 5c (none).
                      if 'UNCHECKED REF: ' in l]
             if not named:
                 return 'the run named no refs it could not read, so the second pass would never fire'
+            # THE SECOND PASS, asserted rather than assumed: one targeted fetch has to move the run off
+            # class two. What is left afterwards is either nothing (0) or refs the remote genuinely does
+            # not have (3, class one) - and either way the could-not-read block is gone, which is the
+            # property ci.yml depends on when it warns on 3 and fails on 4.
+            p2 = subprocess.run([sys.executable, os.path.abspath(__file__), '--root', tmp,
+                                 '--tree-ref', 'origin/master', '--ledger', ledger_path, '--summary',
+                                 '--fetch-unchecked'], capture_output=True, text=True)
+            out2 = p2.stdout + p2.stderr
+            if p2.returncode not in (0, 3):
+                return ('after one targeted fetch a one-ref checkout must be complete (0) or class one (3), '
+                        'got %d: %s' % (p2.returncode, out2.strip().splitlines()[-1][:200] if out2.strip() else ''))
+            if 'COULD NOT READ' in out2:
+                return 'the second pass left rows in class two, so the retry does not resolve the checkout'
+            return None
+
+    def classify_case():
+        """The split itself, against a remote that has the refs - the case shallow_case() cannot be."""
+        import subprocess
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            bare = os.path.join(tmp, 'origin.git')
+            work = os.path.join(tmp, 'work')
+            thin = os.path.join(tmp, 'thin')
+            def run(*a):
+                return subprocess.run(a, capture_output=True, text=True)
+            if run('git', 'init', '-q', '--bare', bare).returncode != 0:
+                return 'SKIP: git init --bare failed'
+            run('git', 'init', '-q', work)
+            open(os.path.join(work, 'f.txt'), 'w').write('x')
+            run('git', '-C', work, 'add', '-A')
+            run('git', '-C', work, '-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-qm', 'm')
+            run('git', '-C', work, 'branch', 'lane/live')
+            if run('git', '-C', work, 'push', '-q', bare, 'master', 'lane/live').returncode != 0:
+                return 'SKIP: could not push to the temporary bare repository'
+            run('git', 'init', '-q', thin)
+            live = ('SECTION2_ROW_REF: the row for 1 names 1_a.sql on lane/live, and this tree fetches '
+                    'none of those refs')
+            gone = ('SECTION2_ROW_REF: the row for 2 names 2_b.sql on lane/gone, and this tree fetches '
+                    'none of those refs')
+            pr = ('COLLISION_UNVERIFIABLE: the ledger records a collision at 3 and the ref it names '
+                  '(pr/1423) could not be fetched in this run')
+            junk = 'SOMETHING_UNVERIFIABLE: this line names no ref in any shape the tool reads'
+            # A cell written any way but <br> or comma yields one token, and that token must not be asked
+            # of the remote: "not there" would make it class one and warn a person to edit a correct
+            # ledger, with the real refs never checked.
+            mashed = ('SECTION2_ROW_REF: the row for 4 names 4_c.sql on fix/a and fix/b, and this tree '
+                      'fetches none of those refs')
+            absent, unreadable, unparsed = classify_unchecked(thin, [live, gone, pr, junk], remote=bare)
+            edge = ('COLLISION_UNVERIFIABLE: the ledger records a collision at 5 and the ref it names '
+                    '(pr/1423/head) could not be fetched in this run')
+            e_absent, e_unreadable, e_unparsed = classify_unchecked(thin, [edge], remote=bare)
+            if e_absent:
+                return ('pr/1423/head is well formed and is not a pull request ref, so it must not be '
+                        'called absent: %s' % e_absent)
+            if not any('pr/1423/head' in u for u in e_unparsed):
+                return 'a pr/ token that is not pr/<digits> must be named as unreadable, got %s' % e_unparsed
+            m_absent, m_unreadable, m_unparsed = classify_unchecked(thin, [mashed], remote=bare)
+            if m_absent:
+                return ('a ref cell written in a shape the split cannot read must not be called absent, got '
+                        '%s' % m_absent)
+            if not any('not a ref name' in u and 'fix/a and fix/b' in u for u in m_unparsed):
+                return 'a token that is not a ref name must be named as unreadable, got %s' % m_unparsed
+            if sorted(absent) != ['lane/gone', 'pr/1423']:
+                return ('a branch the remote does not have, and a pull request ref it does not have, must '
+                        'both be absent - the same fact about the ledger, got %s' % absent)
+            if unreadable != ['lane/live']:
+                return 'a ref the remote has and this checkout cannot read must be unreadable, got %s' % unreadable
+            if unparsed != [junk]:
+                return 'a line no parser can read a ref from must be named as such, got %s' % unparsed
+            # AND THE FAIL-CLOSED DIRECTION: a remote that cannot be asked may not call anything absent.
+            absent, unreadable, unparsed = classify_unchecked(thin, [live, gone], remote='/nonexistent.git')
+            if absent:
+                return 'a remote that cannot be asked was allowed to call refs absent: %s' % absent
+            if sorted(unreadable) != ['lane/gone', 'lane/live']:
+                return 'a remote that cannot be asked must send every ref to class two, got %s' % unreadable
             return None
 
     def dead_ref_case():
@@ -1629,10 +1742,25 @@ name in 5b (1600), and **0** in 5c (none).
                 return 'a pr/ ref was fetched by the second pass; the tool fetches those itself'
             return None
 
+    # A CASE THAT DID NOT RUN IS NOT A CASE THAT PASSED. This printed SKIP lines and still ended "every
+    # case as expected" with exit 0, so a network hiccup in the depth-1 fetch turned the
+    # incomplete-population case into a silent green - a green over a case that did not run, inside the
+    # instrument that exists to catch exactly that. Skips are counted, printed, and they fail the run
+    # unless a local run opts out on purpose.
+    skips = []
+
+    detail = classify_case()
+    if detail and not detail.startswith('SKIP'):
+        failures.append('the two-class split: %s' % detail)
+    elif detail:
+        skips.append(detail)
+        print('check_ledger --self-test: %s' % detail)
+
     detail = dead_ref_case()
     if detail and not detail.startswith('SKIP'):
         failures.append('the dead-ref second pass: %s' % detail)
     elif detail:
+        skips.append(detail)
         print('check_ledger --self-test: %s' % detail)
 
     # THE TWO SHAPES unchecked_refs() MUST READ. The text of the first comes from the tool itself -
@@ -1670,19 +1798,30 @@ name in 5b (1600), and **0** in 5c (none).
     if detail and not detail.startswith('SKIP'):
         failures.append('the incomplete-population case: %s' % detail)
     elif detail:
+        skips.append(detail)
         print('check_ledger --self-test: %s' % detail)
 
     if failures:
         for f in failures:
             sys.stderr.write('check_ledger --self-test: %s\n' % f)
         return 1
+    if skips:
+        print('check_ledger --self-test: %d case(s) DID NOT RUN in this tree: %s'
+              % (len(skips), ' | '.join(skips)))
+        if os.environ.get('LEDGER_SELFTEST_ALLOW_SKIP') != '1':
+            sys.stderr.write('check_ledger --self-test: REFUSED - a run in which a case did not run is not '
+                             'a run in which every case passed. Set LEDGER_SELFTEST_ALLOW_SKIP=1 only for a '
+                             'local run whose missing dependency is understood.\n')
+            return 1
+        print('check_ledger --self-test: every case that ran as expected, %d skipped by opt-out' % len(skips))
+        return 0
     # The number that used to be here counted nothing: it read 20 before four cases were added and 20
     # after. A literal that never moves is not a count.
     print('check_ledger --self-test: every case as expected')
     return 0
 
 
-def closing_state(findings, unverifiable, tree_ref):
+def closing_state(findings, unverifiable, tree_ref, absent=None, unreadable=None, unparsed=None):
     """(lines, returncode) for the end of a run: what was checked, and what could not be.
 
     The closing line is this checker's contract, so it is decided here rather than inline in main(),
@@ -1695,6 +1834,7 @@ def closing_state(findings, unverifiable, tree_ref):
         lines.append('check_ledger: FINDINGS: %d' % len(findings))
         lines.extend('check_ledger:   %s' % f for f in findings)
         return lines, 1
+    absent, unreadable, unparsed = absent or [], unreadable or [], unparsed or []
     if unverifiable:
         # Exit 0 stays right for a failed fetch: a network problem is not a finding about the ledger, and
         # failing here would put a false red on every pull request. What must not happen is the full
@@ -1702,6 +1842,34 @@ def closing_state(findings, unverifiable, tree_ref):
         lines.append('check_ledger: NOT FULLY CHECKED: %d row(s) could not be looked at in this tree, so '
                      'this run does not cover them - the UNVERIFIABLE lines above name each one and the '
                      'ref set they are measured against' % len(unverifiable))
+        # THE TWO CLASSES, NAMED, because they call for different pressure and an exit code is not
+        # something a reader can see. Rule one: a ref origin no longer has is a fact about the ledger -
+        # the row should be edited, and a red build over it would block every pull request until
+        # somebody does that, so it warns and the line names the ref, because nobody can edit a count.
+        if absent:
+            lines.append('check_ledger: ABSENT FROM ORIGIN: %d ref(s) the ledger names no longer exist on '
+                         'the remote, so no run can check those rows and the LEDGER is what should change: '
+                         '%s' % (len(absent), ', '.join(absent)))
+        # Rule two: a ref that exists on origin and is still unreadable here, or a line no parser can
+        # read a ref from, is this tool's failure rather than the ledger's, and it is red.
+        if unreadable or unparsed:
+            # TWO SENTENCES, because they assert different things. A ref in the first list exists on the
+            # remote and this checkout could not read it - that is measured, by the membership test. A
+            # token in the second list is not a ref name at all, so nothing about the remote was
+            # measured for it and the sentence must not say otherwise.
+            if unreadable:
+                lines.append('check_ledger: COULD NOT READ: %d ref(s) that exist on origin were still '
+                             'unreadable in this checkout - this is the tool or the checkout, not the '
+                             'ledger: %s' % (len(unreadable), ', '.join(unreadable)))
+            if unparsed:
+                lines.append('check_ledger: COULD NOT READ: %d line(s) or token(s) could not be read as a '
+                             'ref at all, so the remote was never asked about them - this is the tool, not '
+                             'the ledger:' % len(unparsed))
+                for line in unparsed[:5]:
+                    lines.append('check_ledger:   unreadable: %s' % line)
+            lines.append('check_ledger: EXIT 4: at least one row is unchecked for a reason that is not the '
+                         'ledger, so this run fails rather than warns')
+            return lines, 4
         # EXIT 3, and 0 was wrong for a reason that is about the reader rather than the verdict. The verdict
         # rc 0 gave was right - a row whose refs this run could not read is not reported as wrong - but the
         # step said nothing else, so a run that covered 220 fewer rows than it claims read exactly like a
@@ -1725,6 +1893,21 @@ def closing_state(findings, unverifiable, tree_ref):
 # checked": a deleted branch and an unparsed line look the same from the outside. Anchored on the
 # literal wording this tool writes, and `unparsed_unchecked` below refuses a line that matches neither
 # rather than treating it as "no refs to fetch".
+# WHAT A REF NAME MAY CONTAIN. A ref cell that splits into one token because it is written some other
+# way - "fix/a and fix/b", a stray backtick, a space - survives the round trip through the finding text
+# as a single string, and asking the remote about that string truthfully returns "not there", which put
+# it in class one: a green run warning a person to edit a ledger that is correct, with the two real refs
+# never fetched. A token that cannot be a ref name is a line this tool could not read, so it is class
+# two and the run is red.
+REF_NAME_RE = re.compile(r'^[A-Za-z0-9._/-]+$')
+
+# AND A PULL REQUEST REF IS EXACTLY pr/<digits>, because the mapping is where the second hole was: a
+# well formed token like pr/1423/head passes the shape check, the mapping below builds
+# refs/pull/1423/head/head, the remote truthfully does not have that, and the row lands in class one -
+# green, warning a reader about a ref they can see exists. A token that starts with pr/ and is not
+# pr/<digits> is a line this tool cannot read, so it is class two.
+PR_REF_RE = re.compile(r'^pr/[0-9]+$')
+
 UNCHECKED_REF_RE = re.compile(
     r'names \S+ on (?P<row>.+?), and this tree fetches'
     r'|the ref it names \((?P<par>[^)]+)\)')
@@ -1748,6 +1931,59 @@ def unchecked_refs(unverifiable):
             if ref and ref not in out:
                 out.append(ref)
     return out
+
+
+def classify_unchecked(root, unverifiable, remote='origin'):
+    """(absent, unreadable, unparsed) for the rows this run could not check.
+
+    TWO CLASSES, because they call for different pressure and a reader has to be able to tell them
+    apart without reading this file. A ref the remote does not have is a fact about the ledger: the
+    entry should be edited, and reddening a build over it blocks every pull request until someone does
+    that - a warning that names the ref is the right pressure. A ref the remote HAS and this checkout
+    still could not read, or a line no parser can read a ref from, is this tool's own failure: the
+    analyze job checks out at fetch-depth 0, so there is no environment story to tell, and a green
+    tick over it would be the defect this whole row is about.
+
+    THE QUESTION ASKED OF THE REMOTE IS MEMBERSHIP, for a branch and for a pull request ref alike, and
+    it is one `ls-remote` with no filter. That is what makes pr/1423 land in a class instead of falling
+    through: on the measured run of 2 Jan the ledger named it, this tool could not fetch it, and it
+    produced no unverifiable row at all - the cross-check reported the unreachable ref and nothing
+    consumed it. It is absent when the remote has no refs/pull/1423/head, which is the same fact about
+    the ledger as a deleted branch and the same edit; it is unreadable when the remote does have it and
+    the fetch still failed, which is this tool's job and nobody else's.
+
+    The failure direction is deliberate: if the ls-remote itself fails, nothing can be called absent, so
+    everything lands in unreadable and the run goes red. A tool that cannot ask the remote must not
+    conclude that the remote has nothing. THE BLAST RADIUS OF THAT IS WIDE AND THAT IS ON PURPOSE: one
+    failed ls-remote reddens every pull request that has an unverifiable row, where this used to warn,
+    and it is the same trade the ref floor above makes - a run that cannot count its population is not a
+    green. The remedies are a rerun and, if it persists, the API itself; a green over an unknown
+    population is not one of them.
+    """
+    all_refs = unchecked_refs(unverifiable)
+    unparsed = unparsed_unchecked(unverifiable)
+    def askable(r):
+        return bool(REF_NAME_RE.match(r)) and (not r.startswith('pr/') or bool(PR_REF_RE.match(r)))
+    bad = [r for r in all_refs if not askable(r)]
+    if bad:
+        unparsed = unparsed + ['a ref this tool captured is not a ref name, so no remote can have it: %r'
+                               % r for r in bad]
+        all_refs = [r for r in all_refs if askable(r)]
+    if not all_refs:
+        return [], [], unparsed
+    rc, listing = git(root, 'ls-remote', remote)
+    if rc != 0:
+        return [], all_refs, unparsed
+    have = set()
+    for line in (listing or '').splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            have.add(parts[1])
+    absent, unreadable = [], []
+    for r in all_refs:
+        wanted = 'refs/pull/%s/head' % r[len('pr/'):] if PR_REF_RE.match(r) else 'refs/heads/' + r
+        (absent if wanted not in have else unreadable).append(r)
+    return absent, unreadable, unparsed
 
 
 def unparsed_unchecked(unverifiable):
@@ -2087,21 +2323,26 @@ def main():
         for u in unverifiable:
             print('check_ledger:   %s' % u)
     if args.fetch_unchecked:
+        # THE FETCH RUNS BEFORE ANY DIAGNOSTIC ABOUT LINES IT CANNOT READ, and it used to be the other way
+        # round: one unparsed line returned 2 here, so the second pass attempted nothing for any row in
+        # the run, and the next invocation then reported that those refs exist on origin and were still
+        # unreadable when they had never been tried. A line no parser can read is carried to
+        # classify_unchecked, which puts it in class two - the run is red for the right reason, and the
+        # line is named. What stays here is the guidance, not a refusal.
+        fetch_unchecked(root, unchecked_refs(unverifiable))
         unreadable = unparsed_unchecked(unverifiable)
         if unreadable:
-            # Not a warning: this pass exists to make the rows checkable, and a line it cannot read is a
-            # row it will not fetch. Returning 2 keeps the two apart - a run that could not answer, and a
-            # run that answered "not checked".
-            print('check_ledger: REFUSED - %d unverifiable line(s) name no ref this tool can read, so the '
-                  'second pass would fetch nothing for them:' % len(unreadable))
+            print('check_ledger: %d unverifiable line(s) name no ref this tool can read, so the second pass '
+                  'fetched nothing for them; they are reported below as COULD NOT READ:' % len(unreadable))
             for line in unreadable[:5]:
                 print('check_ledger:   %s' % line)
-            print('check_ledger: this is a defect in this tool\'s own message shapes, not in the ledger or '
-                  'the checkout: teach UNCHECKED_REF_RE the shape above, or make that message state its '
+            print('check_ledger: this is a defect in the message shapes this tool writes, not in the ledger '
+                  'or the checkout: teach UNCHECKED_REF_RE the shape above, or make that message state its '
                   'refs in a shape the regex reads.')
-            return 2
-        fetch_unchecked(root, unchecked_refs(unverifiable))
-    lines, rc = closing_state(findings, unverifiable, args.tree_ref)
+    absent = unreadable = unparsed = None
+    if not findings and unverifiable:
+        absent, unreadable, unparsed = classify_unchecked(root, unverifiable)
+    lines, rc = closing_state(findings, unverifiable, args.tree_ref, absent, unreadable, unparsed)
     for line in lines:
         print(line)
     if args.summary:
